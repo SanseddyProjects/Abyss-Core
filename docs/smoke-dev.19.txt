@@ -1,0 +1,10 @@
+Abyss Core dev.19 — non-blocking wake-up for Chunks3 far workers
+
+During the max-speed reproducer, dev.17 JFR attributed a 1,730 ms monitor wait to FarWorkers.hold, via FarServer.nearWaiting on the simulation thread. dev.18's flight fixes intentionally do not touch that path. In dev.18 the initial loading pass also once waited on the synchronized FarServer.Recent cache; this optimization does not replace that cache.
+
+Dev.19 includes dev.18's flight fixes, and for Abyss generators only preserves Chunks3's volatile held/taken state and sends its worker wake notifications from a dedicated daemon. Calls coalesce per worker group. Worker limits, number of workers, scheduling priorities, world data, LOD radius, LOD models and download/send budgets do not change. -Dabyss.keepBlockingFarWake=true opts out of this wake change. Chunks3's own JAR was not replaced.
+
+See smoke-dev.18.txt for the two missed NeoForge movement call sites and route setup.
+
+Control dev.17: worst gap 1789 ms, 13 gaps over 250 ms. Intermediate dev.18: 1273 ms during flight; an independent initial cache lookup stall before flight was also detected. Final dev.19: worst flight gap 162 ms, zero over 250 ms, no watchdog trigger, 1440 completed ticks in the 72-second movement stage. Server and client final coordinates equal. Chunks3 telemetry reported 42,607 far columns received, over 4,200 visible near the end and 3,501 near cubes loaded. Not a guarantee of zero stutters in arbitrary terrain.
+Final SHA-256: 93D4F8FE41358B14D6DAB497E10BE2C38846A8E7B6143713AD41E68558AFF725

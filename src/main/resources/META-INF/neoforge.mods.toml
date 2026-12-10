@@ -1,0 +1,33 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="abyss_core"
+version="0.1.0-dev.24"
+displayName="Abyss Core"
+description='''Prototype of a single tall landscape: rooted rock massifs, plateaus, spires and abysses.'''
+
+[[mixins]]
+config="abyss_core.mixins.json"
+
+[[dependencies.abyss_core]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.abyss_core]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.268,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.abyss_core]]
+modId="chunks3"
+type="required"
+versionRange="[0.1.0-beta.12]"
+ordering="AFTER"
+side="BOTH"

@@ -1,0 +1,11 @@
+ABYSS13 PACKS [vanilla, file/Fast Better Grass (1).zip, mod_resources]
+ABYSS13 SURFACE before grass=2947 invalid=2719 snow=0 coldBiome=3351 trees=0 plants=0 cubeBorder=159 water=0 Y=1425..1529 heightHash=-2644811041388708681 waterHash=5550369056751616000 species={}
+ABYSS13 PASS before
+ABYSS13 PACKS [vanilla, file/Fast Better Grass (1).zip, mod_resources]
+ABYSS13 SURFACE after grass=2947 invalid=0 snow=2652 coldBiome=3351 trees=1072 plants=217 cubeBorder=159 water=0 Y=1425..1529 heightHash=-2644811041388708681 waterHash=5550369056751616000 species={Block{minecraft:fern}=52, Block{minecraft:large_fern}=6, Block{minecraft:poppy}=1, Block{minecraft:short_grass}=109, Block{minecraft:sweet_berry_bush}=30, Block{minecraft:tall_grass}=19}
+ABYSS13 LOD after trees=333 snow=4506
+ABYSS13 PASS after
+ABYSS13 PACKS [vanilla, file/Fast Better Grass (1).zip, mod_resources]
+ABYSS13 SURFACE unified grass=2993 invalid=0 snow=0 coldBiome=0 trees=46 plants=1005 cubeBorder=162 water=0 Y=1425..1529 heightHash=-2644811041388708681 waterHash=5550369056751616000 species={Block{minecraft:allium}=5, Block{minecraft:azure_bluet}=16, Block{minecraft:cornflower}=11, Block{minecraft:dandelion}=9, Block{minecraft:orange_tulip}=13, Block{minecraft:oxeye_daisy}=10, Block{minecraft:pink_tulip}=14, Block{minecraft:poppy}=11, Block{minecraft:red_tulip}=10, Block{minecraft:short_grass}=761, Block{minecraft:tall_grass}=135, Block{minecraft:white_tulip}=10}
+ABYSS13 LOD unified trees=71 snow=32
+ABYSS13 PASS unified

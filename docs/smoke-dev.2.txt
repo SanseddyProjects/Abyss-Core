@@ -1,0 +1,11 @@
+ABYSS_SMOKE terrain: overworld, arrival 1595,0, summit 1594, valley -8172, floor -8192, LOD 768 runs
+ABYSS_SMOKE geometry abyss_core:massifs_v2 plateauWidthY1000=3664
+Saved screenshot as abyss-v2-massifs.png
+Saved screenshot as abyss-v2-same-view.png
+Saved screenshot as abyss-v2-clifftop.png
+ABYSS_SMOKE PASS 2
+BUILD SUCCESSFUL in 55s
+ABYSS_SMOKE terrain: overworld, arrival 1655,0, summit 1654, valley -8177, floor -8192, LOD 768 runs
+ABYSS_SMOKE geometry abyss_core:massifs_v1 plateauWidthY1000=1744
+ABYSS_SMOKE PASS 0
+BUILD SUCCESSFUL in 19s

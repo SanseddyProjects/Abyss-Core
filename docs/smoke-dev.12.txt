@@ -1,0 +1,7 @@
+ABYSS12 MENU [minecraft:normal, minecraft:flat, minecraft:large_biomes, minecraft:amplified, minecraft:single_biome_surface, chunks3:cubic, abyss_core:large_biomes]
+ABYSS12 MENU [minecraft:normal, minecraft:flat, minecraft:large_biomes, minecraft:amplified, minecraft:single_biome_surface, chunks3:cubic, abyss_core:large_biomes, minecraft:debug_all_block_states]
+ABYSS12 MENU PASS
+ABYSS12 BIOMES large_biomes transitions normal=2103 large=884 different=19592
+ABYSS12 RIVER large_biomes wet=35 generated=11 depth=3 Y=1537..1586 unchanged=6477 LOD water=238 types=[minecraft:flower_forest, minecraft:river, minecraft:sunflower_plains, minecraft:windswept_hills, minecraft:plains, minecraft:windswept_savanna]
+ABYSS12 PHOTO TARGET -136 1549 0
+ABYSS12 PASS large_biomes

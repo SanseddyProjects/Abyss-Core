@@ -1,0 +1,35 @@
+NeoForge 21.1.268 / Minecraft 1.21.1; isolated new singleplayer world; real screenshot capture.
+Production player saves, options and installed mods were not modified.
+SHA-256: 
+3B85BE0A4EE67398C7501CA4FC208DD4DA23321C5CD53198B314CE7A6388EC78
+ALP23 MENU [abyss_core:alpine_ridges]
+ALP23 FOREST plans=1397 copper=19 spruce=114 snow=30 matching-far=163 focus=Tree[x=-352, y=1573, z=-457, height=36, copper=false, snow=true]
+ALP23 CROWN center=-1474,2753 trees=47 copper=32
+ALP23 ISLAND center=-1474,1372,2753 width=236 cloudSlots=17/24 cliff4=729
+ALP23 CROWN center=-362,3358 trees=44 copper=32
+ALP23 ISLAND center=-362,1427,3358 width=254 cloudSlots=24/24 cliff4=664
+ALP23 CROWN center=583,-1153 trees=44 copper=8
+ALP23 ISLAND center=583,1353,-1153 width=149 cloudSlots=24/24 cliff4=1284
+ALP23 CROWN center=-54,-1419 trees=42 copper=32
+ALP23 ISLAND center=-54,1396,-1419 width=232 cloudSlots=24/24 cliff4=743
+ALP23 CROWN center=2197,325 trees=45 copper=37
+ALP23 ISLAND center=2197,1301,325 width=244 cloudSlots=24/24 cliff4=761
+ALP23 ARCH length=280 center=-75,1335,-1100 clearance12=true nearFar=true
+ALP23 CAM [View[x=-389.09120413551096, y=1577.0, z=-444.94833721937704, yaw=-108.0, pitch=-6.0589876], View[x=54.70363824983079, y=1349.0, z=-1091.2269603467764, yaw=93.869545, pitch=8.315125], View[x=-1691.143353252755, y=1404.0, z=2931.532079522222, yaw=-132.20767, pitch=8.633992]]
+ALP23 PLAN seed=169184767 paths=2 links=2
+ALP23 PATH seed=169184767 n=1 start=P[x=-1323, y=1531, z=1608] end=P[x=-1419, y=550, z=-937] steps=4900 flats=13
+ALP23 VALID voxels=4900 step=1 surface=true
+ALP23 CROSS cliffs=32/32 minimum-sided=28
+ALP23 PATH seed=169184767 n=2 start=P[x=-413, y=1495, z=1530] end=P[x=1484, y=550, z=589] steps=3649 flats=6
+ALP23 VALID voxels=3649 step=1 surface=true
+ALP23 CROSS cliffs=27/27 minimum-sided=37
+ALP23 LOWER seed=169184767 n=1 start=P[x=-1419, y=550, z=-937] end=P[x=-930, y=202, z=19] steps=1446 formed=false
+ALP23 VALID voxels=1446 step=1 surface=false
+ALP23 LOD air at P[x=-930, y=202, z=19]
+ALP23 LOWER seed=169184767 n=2 start=P[x=1484, y=550, z=589] end=P[x=918, y=268, z=389] steps=767 formed=false
+ALP23 VALID voxels=767 step=1 surface=false
+ALP23 LOD air at P[x=918, y=268, z=389]
+ALP23 SHOT ������ ������ ������� ��� abyss-dev23-release-1.png
+ALP23 SHOT ������ ������ ������� ��� abyss-dev23-release-2.png
+ALP23 PASS
+ALP23 SHOT ������ ������ ������� ��� abyss-dev23-release-3.png

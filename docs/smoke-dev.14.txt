@@ -1,0 +1,11 @@
+ABYSS14 MENU [minecraft:normal, minecraft:flat, minecraft:large_biomes, minecraft:amplified, minecraft:single_biome_surface, chunks3:cubic, abyss_core:world_above_abyss]
+ABYSS14 WALK length=4683 samples=585 grade=1 start=-1446,1495,1733 end=-1419,550,-937 blocked=0
+ABYSS14 ARCH 164,1565,81 openingClear=15 feet=2
+ABYSS14 WOODLAND AUTUMN -17,1587,-22 H=28 leafVoxels=51
+ABYSS14 WOODLAND CONIFER -112,1562,202 H=35 leafVoxels=18
+ABYSS14 WOODLAND EASTERN -720,1518,381 H=30 leafVoxels=49
+ABYSS14 WOODLAND TROPICAL -1207,1181,-4334 H=33 leafVoxels=76
+ABYSS14 WOODLAND ANCIENT 721,1370,-4425 H=35 leafVoxels=86 seed=714468979918900127
+ABYSS14 WOODLAND WINTER -28,1648,-27 H=24 leafVoxels=4 seed=-386248347316
+ABYSS14 VERIFIED styles=[ANCIENT, AUTUMN, CONIFER, EASTERN, TROPICAL, WINTER]
+ABYSS14 PASS

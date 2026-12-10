@@ -1,0 +1,9 @@
+Abyss Core dev.17 — flight stall regression
+Minecraft 1.21.1 / NeoForge 21.1.268 / Chunks3 beta.12 / Java 21.
+Control and patch each opened a fresh copy of the same dev.10 user save at X=1364.56 Y=1461 Z=24.81, with the original 8/5 chunk settings and Chunks3 config. No change to the original save, settings, generation preset, mod dependency or shaders.
+Normal horizontal 105-second spectator flight did not reproduce a severe stall. A second route (spectator sprint, 0.18 fly speed, lowering through Y 1120–1130, then climbing and changing heading) reproduced a 3,058 ms inter-tick gap in dev.16. The watchdog sampled ServerChunkCache.getChunk -> Level.getChunk -> Entity.setPosRaw -> Entity.move -> handleMovePlayer. NeoForge was waiting for a full vanilla chunk in a cubic column; this is not the pause checkpoint path. Control JFR also saw some shorter FarWorkers.hold monitor waits, which are a separate issue.
+Patch bypasses only the ignored Forge ensure-loaded call during the two movement operations in the regular player packet, only in Abyss cube-routed columns and while flying on the integrated server. Reads, movement/collision/position checks, tickets, cube/LOD generation, tracked position and explicit teleports remain as before. No change to the Chunks3 jar.
+Final jar and tested jar are byte-identical by entry except META-INF/neoforge.mods.toml (the patched test jar inadvertently still advertised dev.16; the shipped jar advertises dev.17).
+
+Result: the same inputs on the patched copy completed the 105-second flight, with 2099 completed ticks and a worst inter-tick gap of 276 ms; no multi-second movement stall or watchdog trigger. Server followed the client all three legs (server position was logged once per second). JFR retains shorter FarWorkers.hold contention (184/229 ms); not part of this fix.
+Final SHA-256: AFE6BD588AC637FD9004D9F3F7CEB40FFA6D304809C1D78A1E8CDDF9F5793E69

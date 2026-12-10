@@ -1,0 +1,12 @@
+{
+  "vertex": "abyss_core:cloud_bank",
+  "fragment": "abyss_core:cloud_bank",
+  "samplers": [],
+  "uniforms": [
+    {"name": "AbyssInvViewProj", "type": "matrix4x4", "count": 16, "values":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},
+    {"name": "AbyssEye", "type": "float", "count": 3, "values":[0,0,0]},
+    {"name": "AbyssSky", "type": "float", "count": 3, "values":[0,0,0]},
+    {"name": "AbyssWeather", "type": "float", "count": 3, "values":[1,0,0]},
+    {"name": "AbyssRoof", "type": "float", "count": 1, "values":[0]}
+  ]
+}

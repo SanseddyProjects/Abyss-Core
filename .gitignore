@@ -1,0 +1,46 @@
+# Gradle and build output
+.gradle/
+build/
+bin/
+out/
+archive/
+
+# IDE metadata
+.idea/
+.vscode/
+.eclipse/
+.settings/
+.classpath
+.project
+.factorypath
+.serena/
+.eclipse/
+*.iml
+*.launch
+
+# Minecraft / NeoForge run output
+run/
+logs/
+libs/
+*.log
+*.hprof
+*.pid
+*.jfr
+
+# Java and Gradle artifacts
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+!archive/**/*.jar
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local tools and archives
+.serena/cache/
+preview/
+*.tmp
+*.bak
+*.swp

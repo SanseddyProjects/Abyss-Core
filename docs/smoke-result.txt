@@ -1,0 +1,8 @@
+ABYSS_SMOKE terrain: overworld, arrival 1656,0, summit 1654, valley -8177, floor -8192, LOD 768 runs
+Saved screenshot as abyss-massifs.png
+Saved screenshot as abyss-massifs-aerial.png
+ABYSS_SMOKE PASS 0
+BUILD SUCCESSFUL in 42s
+ABYSS_SMOKE stock Cubic: overworld-v1
+ABYSS_SMOKE PASS 1
+BUILD SUCCESSFUL in 20s

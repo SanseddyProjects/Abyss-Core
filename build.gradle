@@ -1,0 +1,25 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.150'
+}
+group = 'dev.abysscore'
+version = '0.1.0-dev.24'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+def chunks3 = file('libs/chunks3-neoforge-1.21.1-0.1.0-beta.12.jar')
+if (!chunks3.isFile()) {
+    throw new GradleException("Missing ${chunks3.name}. See README.md for the pinned Chunks3 download.")
+}
+dependencies { implementation files(chunks3) }
+neoForge {
+    version = '21.1.268'
+    mods { abyss_core { sourceSet(sourceSets.main) } }
+    runs {
+        client {
+            client()
+            gameDirectory = file('run')
+            jvmArgument '-Xmx6G'
+        }
+    }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

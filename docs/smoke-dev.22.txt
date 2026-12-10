@@ -1,0 +1,7 @@
+Crash crash-2026-12-10_21.14.51-client.txt: AbyssFog.active dereferenced an unavailable client cube biome in ComputeFogColor during world entry.
+Dev.22 leaves the vanilla fog active for that frame and does not cache a decision from absent data. World generation, dependency and save format are unchanged. Tested copy of the exact user world with Sodium, Lithium, FerriteCore and ImmediatelyFast.
+SHA-256: 8FCC625A431EAF0D6307480607DD114C801E2ECCAF01A9D03C87471C9BC9A62F
+FOG22 OPEN generator=abyss_core:massifs_v14 player=(8.5, 1592.0, 0.5)
+FOG22 PASS null biome and delayed preset retain vanilla fog
+FOG22 PASS Abyss fog recovered on the original connection
+[21:16:45] [Server thread/INFO] [minecraft/MinecraftServer]: ThreadedAnvilChunkStorage (abyss-fog22-copy): All chunks are saved

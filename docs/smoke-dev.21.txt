@@ -1,0 +1,79 @@
+NeoForge 21.1.268 / Java 21 / Chunks3 beta.12 and the optional optimization mods.
+Terrain-only audit: 42 exposed routes over 6 seeds, 986 of 989 sampled cross-sections had at least a 20-block rise and drop beside the footway. The defined start/tie-ins are not included.
+In-game audit: 11 entire surface routes and 11 onward galleries, reached across the 6 home regions. Actual generated cube sections had dry floors, two-block clearance and at most one-block walking steps. Near LOD openings checked. Screenshots from the same seed and angles as dev.20.
+Artifact SHA-256: 
+4BDD9CD578A91382C294831B99A31FF42080FFDFE9DA3F94D5B564FF7C735C52
+ABYSS21 MENU [abyss_core:cliff_descents]
+ABYSS21 PLAN seed=169184767 paths=2 links=2
+ABYSS21 PATH seed=169184767 n=1 start=P[x=-1370, y=1524, z=1656] end=P[x=-1419, y=550, z=-937] steps=4837 flats=13
+ABYSS21 VALID voxels=4837 step=1 surface=true
+ABYSS21 CROSS cliffs=33/33 minimum-sided=30
+ABYSS21 PATH seed=169184767 n=2 start=P[x=-413, y=1495, z=1530] end=P[x=1484, y=550, z=589] steps=3649 flats=6
+ABYSS21 VALID voxels=3649 step=1 surface=true
+ABYSS21 CROSS cliffs=27/27 minimum-sided=37
+ABYSS21 LOWER seed=169184767 n=1 start=P[x=-1419, y=550, z=-937] end=P[x=-930, y=202, z=19] steps=1446 formed=false
+ABYSS21 VALID voxels=1446 step=1 surface=false
+ABYSS21 LOD air at P[x=-930, y=202, z=19]
+ABYSS21 LOWER seed=169184767 n=2 start=P[x=1484, y=550, z=589] end=P[x=918, y=268, z=389] steps=767 formed=false
+ABYSS21 VALID voxels=767 step=1 surface=false
+ABYSS21 LOD air at P[x=918, y=268, z=389]
+ABYSS21 PLAN seed=714468979918900127 paths=2 links=2
+ABYSS21 PATH seed=714468979918900127 n=1 start=P[x=-244, y=1535, z=1702] end=P[x=-1878, y=568, z=-140] steps=4039 flats=8
+ABYSS21 VALID voxels=4039 step=1 surface=true
+ABYSS21 CROSS cliffs=34/35 minimum-sided=12
+ABYSS21 PATH seed=714468979918900127 n=2 start=P[x=1602, y=1495, z=698] end=P[x=-552, y=559, z=1898] steps=3983 flats=10
+ABYSS21 VALID voxels=3983 step=1 surface=true
+ABYSS21 CROSS cliffs=33/33 minimum-sided=30
+ABYSS21 LOWER seed=714468979918900127 n=1 start=P[x=-1878, y=568, z=-140] end=P[x=-1290, y=249, z=-17] steps=712 formed=false
+ABYSS21 VALID voxels=712 step=1 surface=false
+ABYSS21 LOD air at P[x=-1290, y=249, z=-17]
+ABYSS21 LOWER seed=714468979918900127 n=2 start=P[x=-552, y=559, z=1898] end=P[x=-380, y=166, z=1227] steps=844 formed=true
+ABYSS21 VALID voxels=844 step=1 surface=false
+ABYSS21 LOD air at P[x=-380, y=166, z=1227]
+ABYSS21 PLAN seed=1 paths=2 links=2
+ABYSS21 PATH seed=1 n=1 start=P[x=-927, y=1495, z=-1001] end=P[x=1353, y=514, z=16] steps=3860 flats=10
+ABYSS21 VALID voxels=3860 step=1 surface=true
+ABYSS21 CROSS cliffs=25/25 minimum-sided=79
+ABYSS21 PATH seed=1 n=2 start=P[x=964, y=1498, z=203] end=P[x=480, y=523, z=2742] steps=4958 flats=15
+ABYSS21 VALID voxels=4958 step=1 surface=true
+ABYSS21 CROSS cliffs=33/33 minimum-sided=27
+ABYSS21 LOWER seed=1 n=1 start=P[x=1353, y=514, z=16] end=P[x=311, y=270, z=311] steps=1338 formed=false
+ABYSS21 VALID voxels=1338 step=1 surface=false
+ABYSS21 LOD air at P[x=311, y=270, z=311]
+ABYSS21 LOWER seed=1 n=2 start=P[x=480, y=523, z=2742] end=P[x=288, y=166, z=2076] steps=859 formed=true
+ABYSS21 VALID voxels=859 step=1 surface=false
+ABYSS21 LOD air at P[x=288, y=166, z=2076]
+ABYSS21 PLAN seed=42 paths=2 links=2
+ABYSS21 PATH seed=42 n=1 start=P[x=1527, y=1506, z=949] end=P[x=265, y=523, z=-2448] steps=5526 flats=17
+ABYSS21 VALID voxels=5526 step=1 surface=true
+ABYSS21 CROSS cliffs=34/34 minimum-sided=24
+ABYSS21 PATH seed=42 n=2 start=P[x=-492, y=1522, z=1360] end=P[x=-1683, y=568, z=-316] steps=3654 flats=9
+ABYSS21 VALID voxels=3654 step=1 surface=true
+ABYSS21 CROSS cliffs=30/30 minimum-sided=60
+ABYSS21 LOWER seed=42 n=1 start=P[x=265, y=523, z=-2448] end=P[x=160, y=166, z=-1763] steps=791 formed=true
+ABYSS21 VALID voxels=791 step=1 surface=false
+ABYSS21 LOD air at P[x=160, y=166, z=-1763]
+ABYSS21 LOWER seed=42 n=2 start=P[x=-1683, y=568, z=-316] end=P[x=-928, y=169, z=-151] steps=921 formed=false
+ABYSS21 VALID voxels=921 step=1 surface=false
+ABYSS21 LOD air at P[x=-928, y=169, z=-151]
+ABYSS21 PLAN seed=8732451 paths=1 links=1
+ABYSS21 PATH seed=8732451 n=1 start=P[x=1564, y=1495, z=925] end=P[x=-173, y=532, z=-1120] steps=4195 flats=11
+ABYSS21 VALID voxels=4195 step=1 surface=true
+ABYSS21 CROSS cliffs=32/32 minimum-sided=37
+ABYSS21 LOWER seed=8732451 n=1 start=P[x=-173, y=532, z=-1120] end=P[x=-176, y=166, z=-427] steps=697 formed=true
+ABYSS21 VALID voxels=697 step=1 surface=false
+ABYSS21 LOD air at P[x=-176, y=166, z=-427]
+ABYSS21 PLAN seed=-386248347316 paths=2 links=2
+ABYSS21 PATH seed=-386248347316 n=1 start=P[x=-1530, y=1495, z=-571] end=P[x=-1049, y=550, z=1790] steps=3589 flats=8
+ABYSS21 VALID voxels=3589 step=1 surface=true
+ABYSS21 CROSS cliffs=23/23 minimum-sided=26
+ABYSS21 PATH seed=-386248347316 n=2 start=P[x=350, y=1511, z=1711] end=P[x=1239, y=550, z=-264] steps=4815 flats=13
+ABYSS21 VALID voxels=4815 step=1 surface=true
+ABYSS21 CROSS cliffs=31/32 minimum-sided=8
+ABYSS21 LOWER seed=-386248347316 n=1 start=P[x=-1049, y=550, z=1790] end=P[x=-672, y=166, z=1209] steps=959 formed=true
+ABYSS21 VALID voxels=959 step=1 surface=false
+ABYSS21 LOD air at P[x=-672, y=166, z=1209]
+ABYSS21 LOWER seed=-386248347316 n=2 start=P[x=1239, y=550, z=-264] end=P[x=1496, y=249, z=559] steps=1081 formed=false
+ABYSS21 VALID voxels=1081 step=1 surface=false
+ABYSS21 LOD air at P[x=1496, y=249, z=559]
+ABYSS21 PASS

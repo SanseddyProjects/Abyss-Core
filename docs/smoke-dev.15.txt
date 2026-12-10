@@ -1,0 +1,14 @@
+ABYSS15 MENU [minecraft:normal, minecraft:flat, minecraft:large_biomes, minecraft:amplified, minecraft:single_biome_surface, chunks3:cubic, abyss_core:deep_terraces]
+ABYSS15 HOME seed=169184767 flankRoutes=2 cavernLinks=2
+ABYSS15 PLAN alternateSeed=714468979918900127 links=1
+ABYSS15 PLAN alternateSeed=1 links=1
+ABYSS15 PLAN alternateSeed=42 links=0
+ABYSS15 PLAN alternateSeed=8732451 links=0
+ABYSS15 PLAN alternateSeed=-386248347316 links=0
+ABYSS15 THRESHOLD 16 steps joined to natural chamber
+ABYSS15 WALK link=1 length=1445 checked=1445 step=1 entry=-1419,550,-937 exit=-930,202,19 chamberAhead=-925,200,30 open=18 lichen=0
+ABYSS15 LOD link=1 airVoxels=2
+ABYSS15 THRESHOLD 13 steps joined to natural chamber
+ABYSS15 WALK link=2 length=793 checked=793 step=1 entry=1484,550,589 exit=752,342,528 chamberAhead=740,349,527 open=18 lichen=0
+ABYSS15 LOD link=2 airVoxels=2
+ABYSS15 PASS

@@ -1,0 +1,11 @@
+ABYSS16 ENTER PAUSE
+ABYSS16 INJECT synthetic pause-checkpoint delay 4200 ms
+ABYSS16 LEAVE PAUSE
+[20:31:59] [Abyss server watchdog/WARN] [de.ab.cl.AbyssTickWatch/]: Abyss server stalled for 1765 ms while playing; thread state TIMED_WAITING:
+[20:32:01] [Abyss server watchdog/WARN] [de.ab.cl.AbyssTickWatch/]: Abyss server stalled for 3768 ms while playing; thread state TIMED_WAITING:
+ABYSS16 RESULT control=true resumeMs=3734 pauseSaveCalls=1
+ABYSS16 PASS control
+ABYSS16 ENTER PAUSE
+ABYSS16 LEAVE PAUSE
+ABYSS16 RESULT control=false resumeMs=29 pauseSaveCalls=0
+ABYSS16 PASS fixed manualSaves=1 exitSaves=1 markers reloaded
