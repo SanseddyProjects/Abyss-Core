@@ -41,6 +41,7 @@ Desktop.ini
 # Local tools and archives
 .serena/cache/
 preview/
+pixel-art/
 *.tmp
 *.bak
 *.swp
