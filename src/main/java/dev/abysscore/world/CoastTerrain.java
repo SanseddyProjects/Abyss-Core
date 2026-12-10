@@ -13,10 +13,17 @@ final class CoastTerrain {
     private static final int FLOOR = MassifTerrain.FLOOR, CEILING = MassifTerrain.CEILING;
     private final long seed;
     private final boolean cloudIslands;
+    private final boolean fracturedCoast;
     private final AtomicReferenceArray<Cell> cells = new AtomicReferenceArray<>(CACHE);
 
     CoastTerrain(long seed) { this(seed,false); }
-    CoastTerrain(long seed,boolean cloudIslands) { this.seed=seed;this.cloudIslands=cloudIslands; }
+    CoastTerrain(long seed,boolean cloudIslands) { this(seed, cloudIslands, false); }
+
+    CoastTerrain(long seed, boolean cloudIslands, boolean fracturedCoast) {
+        this.seed = seed;
+        this.cloudIslands = cloudIslands;
+        this.fracturedCoast = fracturedCoast;
+    }
 
     int height(int x, int z) {
         double wx = x + value(x / 1790.0, z / 1790.0, 0xDDE72L) * 405
@@ -33,11 +40,15 @@ final class CoastTerrain {
         double result = bottom;
         for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
             Cell c = cell(gx + i, gz + j);
-            if (c.body != null) result = Math.max(result, c.body.height(wx, wz, bottom, rim, hill));
-            if (c.buttress != null) result = Math.max(result, c.buttress.height(wx, wz, bottom, rim, hill * .65));
+            if (c.body != null) result = Math.max(result, bodyHeight(c.body, wx, wz, bottom, rim, hill));
+            if (c.buttress != null) result = Math.max(result, bodyHeight(c.buttress, wx, wz, bottom, rim, hill * .65));
             if (c.needle != null) result = Math.max(result, c.needle.height(wx, wz, bottom, rim, hill * .12));
         }
         return Math.min(CEILING, (int) Math.floor(result));
+    }
+
+    private double bodyHeight(Body body, double x, double z, double floor, double rim, double hill) {
+        return fracturedCoast ? body.shelves(x, z, floor, rim, hill) : body.height(x, z, floor, rim, hill);
     }
 
     /** Side-islands rise out of the cloud sea with a real rock base underneath. */
@@ -167,6 +178,26 @@ final class CoastTerrain {
                      + .12 * smooth((1 - d) / (.63 - shelf));
             }
             return bottom + (peak + hill - bottom) * body;
+        }
+
+        double shelves(double wx, double wz, double bottom, double rim, double hill) {
+            double dx = wx - x, dz = wz - z;
+            if (Math.abs(dx) >= radius * 1.23 || Math.abs(dz) >= radius * 1.23) return bottom;
+            double a = (dx * cos + dz * sin) / radius, b = (dz * cos - dx * sin) / (radius * aspect);
+            double distance = Math.hypot(a, b);
+            if (distance > 1.23) return bottom;
+            double arc = Math.atan2(b, a);
+            double d = distance * (1 + .071 * Math.sin(3 * arc + cos)
+                    + .063 * Math.cos(5 * arc + sin) + .038 * Math.sin(9 * arc + rim * 1.5) + .036 * rim);
+            if (d >= 1) return bottom;
+            double faults = .027 * Math.sin(4 * arc + 2 * cos) + .014 * rim;
+            double rock = .29 * smooth((1 - d) / .20)
+                    + .31 * smooth((.92 - d) / .155)
+                    + .327 * smooth((.79 - d) / .148)
+                    + .027 * smooth((.67 + faults - d) / .032)
+                    + .026 * smooth((.601 - faults * .8 - d) / .026)
+                    + .020 * smooth((.549 + faults * .7 - d) / .028);
+            return bottom + (peak + hill * .52 - bottom) * rock;
         }
     }
 

@@ -22,7 +22,6 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 
 @EventBusSubscriber(modid = AbyssCore.ID, value = Dist.CLIENT)
 public final class AbyssFog {
-    public static final float CLOUD_BOTTOM = 1120F, CLOUD_TOP = CLOUD_BOTTOM + 10F;
     private static ClientLevel lastLevel;
     private static boolean confirmed, cavernWorld;
     private static final boolean ENABLED = !Boolean.getBoolean("abyss.disableFog");
@@ -87,27 +86,14 @@ public final class AbyssFog {
         return true;
     }
 
-    // Only the ten-block cloud bank, not a loaded-world or render-distance cutoff.
-    public static Profile sample(double x, double y, double z, float rain) {
-        float mist = smooth(CLOUD_BOTTOM, CLOUD_BOTTOM + 1.7, y)
-                * (1 - smooth(CLOUD_TOP - 1.7, CLOUD_TOP, y));
-        float distance = 18F * Mth.lerp(rain, 1F, .66F);
-        return new Profile(distance * .065F, distance, mist);
-    }
     @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public static void onFog(ViewportEvent.RenderFog event) {
-        if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE
-                || !active(event.getCamera())) return;
-        var pos = event.getCamera().getPosition();
-        Profile profile = sample(pos.x, pos.y, pos.z, lastLevel.getRainLevel((float)event.getPartialTick()));
+        if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE) return;
         float cave = caveDensity(event.getCamera());
-        if (cave > 0) profile = new Profile(47F,620F,cave);
         float end = event.getFarPlaneDistance(), near = event.getNearPlaneDistance();
-        if (profile.mist() <= 0F || end <= near + 1F) return;
-        float cap = Math.min(end, profile.end());
-        end = Mth.lerp(profile.mist(), end, cap);
-        float start = Math.min(profile.start(), near);
-        event.setNearPlaneDistance(Math.min(Mth.lerp(profile.mist(), near, start), end));
+        if (cave <= 0F || end <= near + 1F) return;
+        end = Mth.lerp(cave, end, Math.min(end, 620F));
+        event.setNearPlaneDistance(Math.min(Mth.lerp(cave, near, Math.min(47F, near)), end));
         event.setFarPlaneDistance(end);
         event.setFogShape(FogShape.SPHERE);
         event.setCanceled(true);
@@ -115,25 +101,12 @@ public final class AbyssFog {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onColor(ViewportEvent.ComputeFogColor event) {
-        if (!active(event.getCamera())) return;
-        var pos = event.getCamera().getPosition();
-        Profile p = sample(pos.x, pos.y, pos.z, lastLevel.getRainLevel((float)event.getPartialTick()));
+        float cavern = caveDensity(event.getCamera());
+        if (cavern <= 0F) return;
         float r = event.getRed(), g = event.getGreen(), b = event.getBlue();
         float light = Math.max(.035F, Math.max(r, Math.max(g, b)));
-        float haze = .64F * p.mist();
-        float cavern = caveDensity(event.getCamera());
-        if (cavern > 0F) {
-            event.setRed(Mth.lerp(cavern,r,light*.16F));
-            event.setGreen(Mth.lerp(cavern,g,light*.19F));
-            event.setBlue(Mth.lerp(cavern,b,light*.23F));
-            return;
-        }
-        event.setRed(Mth.lerp(haze, r, light * .75F));
-        event.setGreen(Mth.lerp(haze, g, light * .89F));
-        event.setBlue(Mth.lerp(haze, b, light * .96F));
+        event.setRed(Mth.lerp(cavern, r, light * .16F));
+        event.setGreen(Mth.lerp(cavern, g, light * .19F));
+        event.setBlue(Mth.lerp(cavern, b, light * .23F));
     }
-
-
-
-    public record Profile(float start, float end, float mist) {}
 }

@@ -9,6 +9,7 @@ final class HighlandTerrain {
     final CoastTerrain coast;
     private final long seed;
     private final boolean cliffFaces;
+    private final boolean fracturedCoast;
     final AlpineTerrain alpine;
     final EscarpmentPaths escarpments;
     private final AtomicReferenceArray<Reach> rivers = new AtomicReferenceArray<>(CACHE);
@@ -24,16 +25,32 @@ final class HighlandTerrain {
     }
 
     HighlandTerrain(long seed,boolean rugged,boolean fullDescent,boolean cliffFaces,boolean alpineSurface) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, alpineSurface);
+    }
+
+    HighlandTerrain(long seed,boolean rugged,boolean fullDescent,boolean cliffFaces,boolean alpineSurface,
+                    boolean rootedOutcrops) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, rootedOutcrops, false);
+    }
+
+    HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
+                    boolean rootedOutcrops, boolean fracturedCoast) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, rootedOutcrops, fracturedCoast, false);
+    }
+
+    HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
+                    boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents) {
         this.seed=seed;
         this.cliffFaces=cliffFaces;
-        coast=new CoastTerrain(seed,alpineSurface);
+        this.fracturedCoast = fracturedCoast;
+        coast=new CoastTerrain(seed,rootedOutcrops,fracturedCoast);
         alpine=alpineSurface?new AlpineTerrain(this):null;
-        escarpments=rugged?new EscarpmentPaths(this,coast,fullDescent,cliffFaces):null;
+        escarpments=rugged?new EscarpmentPaths(this,coast,fullDescent,cliffFaces,naturalDescents):null;
     }
 
     int relief(int x,int z) {
         int original=baseRelief(x,z);
-        if(cliffFaces && original>390 && original<1515){
+        if(cliffFaces && !fracturedCoast && original>390 && original<1515){
             // Weathered beds in the surrounding flanks. Keep high plateau watersheds
             // and the uninhabited basin untouched; the actual footway is graded later.
             double strat=noise(x,z,318,0xF5A9)*26+noise(x,z,71,0x41C7)*7;
@@ -50,6 +67,7 @@ final class HighlandTerrain {
 
     int baseRelief(int x, int z) {
         int base = coast.height(x, z);
+        if (fracturedCoast) return fracturedRelief(x, z, base);
         if (base < 940) return base;
         double warp = noise(x,z,230,31) * 47;
         double ridge = Math.pow(1.0 - Math.abs(noise(x+warp,z-warp,188,11)), 2.8);
@@ -70,6 +88,22 @@ final class HighlandTerrain {
         }
         int shaped=(int)Math.round(Math.min(MassifTerrain.CEILING - 42, base + hill * smooth((base-940)/340.0)));
         return alpine==null?shaped:alpine.erode(x,z,base,shaped);
+    }
+
+    private int fracturedRelief(int x, int z, int base) {
+        if (base < 940) return base;
+        double shoulders = smooth((base - 940) / 370.0);
+        double bend = noise(x, z, 330, 0xC229L) * 114;
+        double valley = Math.abs(noise(x + bend, z - bend, 385, 0x2F426L));
+        double ravines = Math.abs(noise(x - bend, z + bend, 157, 0xA631L));
+        double mountains = smooth((noise(x, z, 660, 0x9DE1L) + .14) / .58);
+        double crests = 1 - Math.abs(noise(x + bend * .7, z, 181, 0xBD6A3L));
+        double erosion = -77 * smooth((.31 - valley) / .31)
+                - 35 * smooth((.14 - ravines) / .14) * mountains;
+        double uplift = mountains * Math.pow(crests, 3.2) * 118;
+        double roughness = noise(x, z, 88, 0x9835L) * 17 + noise(x, z, 28, 0x3A91L) * 6;
+        return Math.min(MassifTerrain.CEILING - 42,
+                (int) Math.round(base + shoulders * (uplift + erosion + roughness)));
     }
 
     int height(int x, int z) { return sample(x, z).ground(); }

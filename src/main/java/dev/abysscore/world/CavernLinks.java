@@ -9,38 +9,46 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 final class CavernLinks {
     private static final int SIZE=EscarpmentPaths.TILE, BIN=128, SIDE=SIZE/BIN;
     private static final int REACH=5;
+    private static final double MAX_EROSION_WIDTH=1.27;
     private final HighlandTerrain land;
     private final CavernTerrain caves;
-    private final boolean fullDescent;
+    private final boolean fullDescent, naturalDescents;
     private final AtomicReferenceArray<Tile> cells=new AtomicReferenceArray<>(96);
 
     CavernLinks(HighlandTerrain land,CavernTerrain caves){this(land,caves,false);}
-    CavernLinks(HighlandTerrain land,CavernTerrain caves,boolean fullDescent){this.land=land;this.caves=caves;this.fullDescent=fullDescent;}
+    CavernLinks(HighlandTerrain land,CavernTerrain caves,boolean fullDescent){this(land,caves,fullDescent,false);}
+    CavernLinks(HighlandTerrain land,CavernTerrain caves,boolean fullDescent,boolean naturalDescents){
+        this.land=land;this.caves=caves;this.fullDescent=fullDescent;this.naturalDescents=naturalDescents;
+    }
 
     Hall column(int x,int z) {
         int tx=Math.floorDiv(x+SIZE/2,SIZE),tz=Math.floorDiv(z+SIZE/2,SIZE);
         var pieces=tile(tx,tz).at(x,z);
         if(pieces==null)return null;
         Segment use=null;
-        double best=100,tBest=0;
+        double best=100,tBest=0,crossSection=0;
+        double erosion=naturalDescents?land.noise(x,z,23,0x71BCL)*.18+land.noise(x,z,9,0xA721L)*.09:0;
         for(var p:pieces){
             double t=p.project(x,z);
             double distance=Math.hypot(x-lerp(p.a.x,p.b.x,t),z-lerp(p.a.z,p.b.z,t));
-            if(distance<p.width && distance<best){use=p;best=distance;tBest=t;}
+            double width=lerp(p.startWidth,p.endWidth,t)*(1+erosion);
+            if(distance<width && distance<best){use=p;best=distance;tBest=t;crossSection=width;}
         }
         if(use==null)return null;
         int floor=(int)Math.round(lerp(use.a.y,use.b.y,tBest));
         // Recessed shoulders and an arched roof. Along the actual centre there
         // are always at least four clear blocks above the track.
-        double across=Math.clamp(best/use.width,0,1);
-        int height=3+(int)Math.round((4+use.extra)*Math.sqrt(1-across*across));
+        double across=Math.clamp(best/crossSection,0,1);
+        double extra=lerp(use.startHeight,use.endHeight,tBest);
+        int height=3+(int)Math.round((4+extra)*Math.sqrt(1-across*across));
+        if(naturalDescents)height=Math.max(3,height+(int)Math.round(erosion*(5+extra*.45)));
         long fleck=land.hash(x,z,0x52E95L);
         boolean glow=(fleck&31)==0 && across>.30 && across<.82;
         int roof=floor+height;
         if(fullDescent){
             int surface=land.relief(x,z);
             if(land.track(x,z,surface)){
-                if(Math.abs(floor-surface)<=4){
+                if(Math.abs(floor-surface)<=(naturalDescents?1:4)){
                     // The apron still has the exterior trail's exact block height.
                     // Cutting an adjacent gallery must not punch a hole in a lower landing.
                     floor=surface;
@@ -64,7 +72,7 @@ final class CavernLinks {
         var centre=land.escarpments.centre(tx,tz);
         if(centre!=null)for(var trail:land.escarpments.paths(tx,tz)){
             Link link=null;
-            for(int offset:new int[]{0,6,12}){
+            for(int offset:naturalDescents?new int[]{0}:new int[]{0,6,12}){
                 if(offset>=trail.size())break;
                 var e=trail.get(trail.size()-1-offset);
                 int x=(int)Math.round(e.x()),z=(int)Math.round(e.z());
@@ -81,12 +89,23 @@ final class CavernLinks {
             for(var old:tile.links)if(near(old,link)){overlap=true;break;}
             if(overlap)continue;
             tile.links.add(link);
+            double previousWidth=5.1;
+            int previousHeight=3;
             for(int i=1;i<link.points.size();i++){
                 var a=link.points.get(i-1);var b=link.points.get(i);
                 long hash=land.hash(a.x,a.z,0x19B1L);
                 boolean room=link.formedChamber&&i>=link.points.size()-3;
                 double width=room?(i==link.points.size()-2?18:11):i<3?4.7:3.6+((hash>>>16)&3)*.25;
-                tile.add(new Segment(a,b,width,room?9:(hash&15)==0?2:0));
+                int extra=room?9:(hash&15)==0?2:0;
+                if(naturalDescents && i<=7){
+                    // The lower terrace meets a broad rocky mouth that narrows into the gallery.
+                    width=5.1+3.1*Math.sin(i*Math.PI/8);
+                    extra=i<=4?3:1;
+                }
+                tile.add(new Segment(a,b,naturalDescents?previousWidth:width,width,
+                        naturalDescents?previousHeight:extra,extra),naturalDescents);
+                previousWidth=width;
+                previousHeight=extra;
             }
         }
         tile.finish();
@@ -120,9 +139,9 @@ final class CavernLinks {
         for(var target:picks){
             var landing=landing(tile,target);
             if(landing==null)continue;
-            var route=curve(tile,entry,target.end,0);
-            if(route.isEmpty())route=curve(tile,entry,target.end,23);
-            if(route.isEmpty())route=curve(tile,entry,target.end,-23);
+            if(naturalDescents && Math.abs(landing.point.y-target.end.y)>.52*Math.hypot(
+                    landing.point.x-target.end.x,landing.point.z-target.end.z))continue;
+            var route=galleryRoute(tile,entry,target.end);
             if(!route.isEmpty()){
                 var joined=new ArrayList<>(route);
                 joined.add(landing.point);
@@ -142,9 +161,7 @@ final class CavernLinks {
             Point middle=advance(entry,run+17,y-2,ux,uz);
             Point end=advance(entry,run+43,y-4,ux,uz);
             if(!roomCovered(tile,middle)||!roomCovered(tile,end))continue;
-            var route=curve(tile,entry,portal,0);
-            if(route.isEmpty())route=curve(tile,entry,portal,23);
-            if(route.isEmpty())route=curve(tile,entry,portal,-23);
+            var route=galleryRoute(tile,entry,portal);
             if(route.isEmpty())continue;
             var joined=new ArrayList<>(route);joined.add(middle);joined.add(end);
             Link link=new Link(List.copyOf(joined),end.y+13,end.x,end.z,true);
@@ -194,6 +211,15 @@ final class CavernLinks {
         return floor;
     }
 
+    private List<Point> galleryRoute(Tile tile,Point entry,Point end){
+        int direction=(land.hash(entry.x,entry.z,0x1759L)&1)==0?1:-1;
+        for(int bend:naturalDescents?new int[]{39*direction,-39*direction,0}:new int[]{0,23,-23}){
+            var route=curve(tile,entry,end,bend);
+            if(!route.isEmpty())return route;
+        }
+        return List.of();
+    }
+
     private List<Point> curve(Tile tile,Point a,Point b,int bend){
         int dx=b.x-a.x,dz=b.z-a.z;
         double length=Math.hypot(dx,dz),nx=-dz/length,nz=dx/length;
@@ -205,14 +231,15 @@ final class CavernLinks {
             int x=(int)Math.round(lerp(a.x,b.x,t)+Math.sin(angle)*nx*bend);
             int z=(int)Math.round(lerp(a.z,b.z,t)+Math.sin(angle)*nz*bend);
             // Flatten the entry apron and last few blocks before the cave floor.
-            double q=Math.clamp((t-.038)/.91,0,1);
+            double q=naturalDescents?Math.clamp((i*length/n-48)/(length-82),0,1)
+                    :Math.clamp((t-.038)/.91,0,1);
             int y=(int)Math.round(lerp(a.y,b.y,q));
             if(!tile.inside(x,z))return List.of();
             var point=new Point(x,y,z);
             if(i>0){
                 var p=points.getLast();
                 double run=Math.hypot(p.x-x,p.z-z);
-                if(run<5 || p.y-y>run*.82)return List.of();
+                if(run<5 || p.y-y>run*(naturalDescents?.68:.82))return List.of();
                 // Test not only the vertices but the intervening and side roof.
                 int samples=(int)Math.ceil(run/2.5);
                 for(int s=1;s<=samples;s++){
@@ -245,7 +272,7 @@ final class CavernLinks {
     record Link(List<Point> points,int chamberRoof,int aheadX,int aheadZ,boolean formedChamber){}
     private record Target(Point end,int roof,int score,double ux,double uz){}
     private record Landing(Point point,int aheadX,int aheadZ){}
-    private record Segment(Point a,Point b,double width,int extra){
+    private record Segment(Point a,Point b,double startWidth,double endWidth,int startHeight,int endHeight){
         double project(int x,int z){
             double dx=b.x-a.x,dz=b.z-a.z;
             return Math.clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1);
@@ -263,8 +290,9 @@ final class CavernLinks {
         }
         boolean inside(int x,int z){return x>=this.x+REACH+1&&x<this.x+SIZE-REACH-1&&z>=this.z+REACH+1&&z<this.z+SIZE-REACH-1;}
         Segment[] at(int x,int z){return bins[(z-this.z)/BIN*SIDE+(x-this.x)/BIN];}
-        void add(Segment s){
-            int reach=Math.max(REACH,(int)Math.ceil(s.width));
+        void add(Segment s,boolean eroded){
+            double width=Math.max(s.startWidth,s.endWidth);
+            int reach=Math.max(REACH,(int)Math.ceil(width*(eroded?MAX_EROSION_WIDTH:1)));
             int x0=Math.max(0,Math.floorDiv(Math.min(s.a.x,s.b.x)-reach-x,BIN));
             int z0=Math.max(0,Math.floorDiv(Math.min(s.a.z,s.b.z)-reach-z,BIN));
             int x1=Math.min(SIDE-1,Math.floorDiv(Math.max(s.a.x,s.b.x)+reach-x,BIN));

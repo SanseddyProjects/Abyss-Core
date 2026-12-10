@@ -8,13 +8,15 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 final class EscarpmentPaths {
     static final int TILE=6400;
     private static final int BIN=128, SIDE=TILE/BIN, DROP=9, LOW=510;
+    private static final int OPEN_FLANK_REACH=92;
     private final HighlandTerrain land;
-    private final boolean fullDescent, cliffFaces;
+    private final boolean fullDescent, cliffFaces, naturalDescents;
     private final CoastTerrain coast;
     private final AtomicReferenceArray<Tile> cache=new AtomicReferenceArray<>(128);
 
-    EscarpmentPaths(HighlandTerrain land,CoastTerrain coast,boolean fullDescent,boolean cliffFaces){
+    EscarpmentPaths(HighlandTerrain land,CoastTerrain coast,boolean fullDescent,boolean cliffFaces,boolean naturalDescents){
         this.land=land;this.coast=coast;this.fullDescent=fullDescent;this.cliffFaces=cliffFaces;
+        this.naturalDescents=naturalDescents;
     }
 
     int shape(int x,int z,int original) {
@@ -27,7 +29,7 @@ final class EscarpmentPaths {
             double distance=Math.hypot(x-lerp(s.a.x,s.b.x,t),z-lerp(s.a.z,s.b.z,t));
             double wide=lerp(s.a.width,s.b.width,t);
             double edge=distance-wide;
-            if(edge>=(cliffFaces?66:24)||distance>=dist0)continue;
+            if(edge>=(naturalDescents?OPEN_FLANK_REACH:cliffFaces?66:24)||distance>=dist0)continue;
             dist0=distance;
             edge0=edge;
             floor=lerp(s.a.y,s.b.y,t);
@@ -38,6 +40,7 @@ final class EscarpmentPaths {
             }
         }
         if(dist0==Double.MAX_VALUE)return original;
+        if(naturalDescents)return contour(x,z,original,dist0,edge0,floor,width,outside,rock);
         // The middle stays wide and walkable; only the outer talus is irregular.
         double scatter=land.noise(x,z,24,0x3B4D)*3;
         if(cliffFaces&&rock>0&&Math.abs(outside)>=dist0*.56&&edge0>1){
@@ -55,6 +58,22 @@ final class EscarpmentPaths {
         double apron=fullDescent&&original<floor?Math.max(8,12+scatter):Math.max(14,width+9+scatter);
         double blend=smooth((edge0-1)/apron);
         return (int)Math.round(lerp(floor,original,blend));
+    }
+
+    private int contour(int x,int z,int original,double distance,double edge,double floor,
+                        double width,double outside,double strength) {
+        if(edge<=0)return (int)Math.round(floor);
+        double general=lerp(floor,original,smooth(edge/25));
+        if(strength==0||Math.abs(outside)<1)return (int)Math.round(general);
+        double ruffle=land.noise(x,z,22,0x3B4D)*3+land.noise(x,z,63,0x721FD)*5;
+        double rim=Math.max(0,edge-4-ruffle);
+        boolean open=outside>0;
+        double shoulder=open?Math.min(original,floor-28-width*.78+ruffle)
+                :Math.max(original,floor+21+width*.43+ruffle);
+        double sides=lerp(floor,shoulder,smooth(rim/(open?7:13)));
+        sides=lerp(sides,original,smooth((rim-16)/65));
+        double lateral=smooth((Math.abs(outside)/distance-.28)/.46);
+        return (int)Math.round(lerp(general,sides,strength*lateral));
     }
 
     boolean track(int x,int z,int height) {
@@ -90,9 +109,12 @@ final class EscarpmentPaths {
         if(centre!=null&&centre.peak()>1080) {
             long h=land.hash(tx,tz,0xFA7C8L);
             double angle=HighlandTerrain.signed(h,3)*Math.PI;
-            for(int i=0;i<(fullDescent?22:10)&&tile.paths.size()<2;i++){
+            int attempts=naturalDescents?66:fullDescent?22:10;
+            for(int i=0;i<attempts&&tile.paths.size()<2;i++){
+                // A shorter or wider traverse can fit when a ravine blocks the usual contour.
+                if(i==22&& !tile.paths.isEmpty())break;
                 double direction=angle+i*2.39996323;
-                var route=route(tile,centre,direction,h+i);
+                var route=route(tile,centre,direction,h+i,i/22);
                 if(route.size()<35)continue;
                 if(tile.paths.stream().anyMatch(old->overlaps(old,route)))continue;
                 tile.paths.add(route);
@@ -104,7 +126,7 @@ final class EscarpmentPaths {
                     // Fade the cliff into the natural crown over the first short approach.
                     double strengthA=cliffFaces?smooth((n-1)/9.0):0;
                     double strengthB=cliffFaces?smooth(n/9.0):0;
-                    tile.add(new Segment(a,b,nx,nz,strengthA,strengthB));
+                    tile.add(new Segment(a,b,nx,nz,strengthA,strengthB),naturalDescents);
                 }
             }
         }
@@ -113,13 +135,14 @@ final class EscarpmentPaths {
         return tile;
     }
 
-    private List<Point> route(Tile tile,CoastTerrain.Centre c,double angle,long hash) {
-        int begin=Math.min(1500,(int)c.peak()-75);
-        int end=LOW+(int)(66*(.5+.5*HighlandTerrain.signed(hash,12)));
+    private List<Point> route(Tile tile,CoastTerrain.Centre c,double angle,long hash,int variation) {
+        int begin=Math.min(1500-variation*22,(int)c.peak()-75);
+        int end=LOW+(int)(66*(.5+.5*HighlandTerrain.signed(hash,12)))+variation*24;
         if(begin-end<430)return List.of();
         int n=(begin-end)/DROP;
         var points=new ArrayList<Point>(n+1);
         double sweep=1.48+.38*(.5+.5*HighlandTerrain.signed(hash,1));
+        if(variation!=0)sweep*=variation==1?.72:1.13;
         double sign=(hash&1)==0?1:-1;
         double phase=HighlandTerrain.signed(hash,4)*2;
         for(int i=0;i<=n;i++) {
@@ -147,7 +170,76 @@ final class EscarpmentPaths {
             }
             points.add(newPoint);
         }
+        if(naturalDescents){
+            var terraced=naturalTerraces(tile,c,points,hash);
+            return followsRock(terraced)?terraced:List.of();
+        }
         return fullDescent?withTerraces(tile,c,points):List.copyOf(points);
+    }
+
+    private boolean followsRock(List<Point> route){
+        for(int i=1;i<route.size();i++){
+            Point from=route.get(i-1),to=route.get(i);
+            double run=distance(from,to);
+            if(Math.abs(from.y-to.y)>run*.73)return false;
+            int samples=(int)Math.ceil(run/5);
+            for(int j=0;j<=samples;j++){
+                double t=j/(double)samples;
+                int x=(int)Math.round(lerp(from.x,to.x,t)),z=(int)Math.round(lerp(from.z,to.z,t));
+                int rock=land.baseRelief(x,z);
+                double floor=lerp(from.y,to.y,t);
+                // Retry a different contour if this one cuts across a deep ravine.
+                if(rock<415||floor-rock>102||rock>1745)return false;
+            }
+        }
+        return true;
+    }
+
+    private List<Point> naturalTerraces(Tile tile,CoastTerrain.Centre c,List<Point> raw,long hash){
+        var points=new ArrayList<Point>(raw.size());
+        double phase=HighlandTerrain.signed(hash,7)*Math.PI;
+        points.add(raw.getFirst());
+        for(int i=1;i<raw.size()-1;i++){
+            Point here=raw.get(i),before=raw.get(i-1),after=raw.get(i+1);
+            // Round off angular contour changes, keeping the route anchored to the bed.
+            double x=here.x*.72+(before.x+after.x)*.14;
+            double z=here.z*.72+(before.z+after.z)*.14;
+            points.add(new Point(x,z,here.y,5.6+1.6*Math.sin(i*.27+phase)+.8*Math.sin(i*.73)));
+        }
+        Point oldEnd=raw.getLast();
+        points.add(new Point(oldEnd.x,oldEnd.z,oldEnd.y,21));
+
+        Point first=points.getFirst();
+        double inwardX=c.x()-first.x,inwardZ=c.z()-first.z;
+        double radius=Math.hypot(inwardX,inwardZ);
+        var result=new ArrayList<Point>(raw.size()+34);
+        // Join ordinary plateau ground with a broad, gradually narrowing approach.
+        for(int reach:new int[]{132,108,84,66,50}){
+            double x=first.x+inwardX/radius*reach,z=first.z+inwardZ/radius*reach;
+            int height=land.baseRelief((int)Math.round(x),(int)Math.round(z));
+            if(height<first.y||height-first.y>reach*.39||!inside(tile,x,z))continue;
+            result.add(new Point(x,z,height,5.5));
+            result.add(new Point(lerp(x,first.x,.53),lerp(z,first.z,.53),lerp(height,first.y,.53),6.5));
+            break;
+        }
+        int next=7+(int)(hash&3);
+        for(int i=0;i<points.size();i++){
+            Point here=points.get(i);
+            boolean end=i==points.size()-1;
+            if(!end && i>=next && i>0 && distance(here,points.get(i-1))>=29
+                    && distance(here,points.get(i+1))>=(i==points.size()-2?41:29)){
+                double breadth=14+6*(.5+.5*HighlandTerrain.signed(land.hash(i,(int)(hash>>32),0x6E571L),1));
+                result.add(landingShoulder(here,points.get(i-1),12,breadth*.72));
+                result.add(new Point(here.x,here.z,here.y,breadth));
+                result.add(landingShoulder(here,points.get(i+1),12,breadth*.85));
+                next=i+7+((int)(hash>>>(i&31))&7);
+            }else if(end){
+                double run=distance(here,result.getLast());
+                if(run>=17)result.add(landingShoulder(here,points.get(i-1),Math.min(16,run-14),16));
+                result.add(here);
+            }else result.add(here);
+        }
+        return List.copyOf(result);
     }
 
     private List<Point> withTerraces(Tile tile, CoastTerrain.Centre c, List<Point> raw){
@@ -218,8 +310,8 @@ final class EscarpmentPaths {
             this.key=key;this.x=x;this.z=z;draft=(List<Segment>[])new List<?>[SIDE*SIDE];
         }
         Segment[] at(int x,int z){return bins[(z-this.z)/BIN*SIDE+(x-this.x)/BIN];}
-        void add(Segment s){
-            double reach=(s.rockA>0||s.rockB>0?66:24)+Math.max(s.a.width,s.b.width);
+        void add(Segment s,boolean naturalDescents){
+            double reach=(naturalDescents?OPEN_FLANK_REACH:s.rockA>0||s.rockB>0?66:24)+Math.max(s.a.width,s.b.width);
             int x0=Math.max(0,(int)Math.floor((Math.min(s.a.x,s.b.x)-reach-x)/BIN));
             int z0=Math.max(0,(int)Math.floor((Math.min(s.a.z,s.b.z)-reach-z)/BIN));
             int x1=Math.min(SIDE-1,(int)Math.floor((Math.max(s.a.x,s.b.x)+reach-x)/BIN));

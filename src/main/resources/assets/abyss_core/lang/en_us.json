@@ -19,7 +19,13 @@
   "generator.abyss_core.world_above_abyss": "World Above the Abyss",
   "generator.abyss_core.alpine_ridges": "World Above the Abyss",
   "generator.abyss_core.rooted_massifs": "World Above the Abyss",
+  "generator.abyss_core.hanging_islands": "World Above the Abyss",
+  "generator.abyss_core.karst_massifs": "World Above the Abyss",
+  "generator.abyss_core.branching_isles": "World Above the Abyss",
+  "generator.abyss_core.stony_cliffs": "World Above the Abyss",
+  "generator.abyss_core.natural_descents": "World Above the Abyss",
   "block.abyss_core.larch_needles": "Larch Needles",
+  "block.abyss_core.ivory_blossoms": "Ivory Blossoms",
   "generator.abyss_core.cliff_descents": "World Above the Abyss",
   "generator.abyss_core.walkable_descents": "World Above the Abyss",
   "generator.abyss_core.deep_terraces": "World Above the Abyss"

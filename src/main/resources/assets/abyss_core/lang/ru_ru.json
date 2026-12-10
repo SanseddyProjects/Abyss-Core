@@ -19,7 +19,13 @@
   "generator.abyss_core.world_above_abyss": "Мир над Бездной",
   "generator.abyss_core.alpine_ridges": "Мир над Бездной",
   "generator.abyss_core.rooted_massifs": "Мир над Бездной",
+  "generator.abyss_core.hanging_islands": "Мир над Бездной",
+  "generator.abyss_core.karst_massifs": "Мир над Бездной",
+  "generator.abyss_core.branching_isles": "Мир над Бездной",
+  "generator.abyss_core.stony_cliffs": "Мир над Бездной",
+  "generator.abyss_core.natural_descents": "Мир над Бездной",
   "block.abyss_core.larch_needles": "Хвоя лиственницы",
+  "block.abyss_core.ivory_blossoms": "Белая цветущая листва",
   "generator.abyss_core.cliff_descents": "Мир над Бездной",
   "generator.abyss_core.walkable_descents": "Мир над Бездной",
   "generator.abyss_core.deep_terraces": "Мир над Бездной"

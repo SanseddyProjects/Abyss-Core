@@ -10,6 +10,16 @@ import net.neoforged.fml.common.Mod;
 @Mod(AbyssCore.ID)
 public final class AbyssCore {
     public static final String ID = "abyss_core";
+    public static final ResourceKey<Biome> NATURAL_DESCENTS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "natural_descents"));
+    public static final ResourceKey<Biome> STONY_CLIFFS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "stony_cliffs"));
+    public static final ResourceKey<Biome> BRANCHING_ISLES = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "branching_isles"));
+    public static final ResourceKey<Biome> KARST_MASSIFS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "karst_massifs"));
+    public static final ResourceKey<Biome> HANGING_ISLANDS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "hanging_islands"));
     public static final ResourceKey<Biome> ROOTED_MASSIFS = ResourceKey.create(Registries.BIOME,
             ResourceLocation.fromNamespaceAndPath(ID, "rooted_massifs"));
     public static final ResourceKey<Biome> ALPINE_RIDGES = ResourceKey.create(Registries.BIOME,
@@ -47,6 +57,8 @@ public final class AbyssCore {
         return marker.is(SUMMIT_BIOME) || marker.is(SPILLWAY_BIOME) || marker.is(RIVER_BIOME)
                 || marker.is(WATERSHED_BIOME) || marker.is(LARGE_BIOMES) || marker.is(ABYSS_WORLD)
                 || marker.is(DEEP_TERRACES) || marker.is(WALKABLE_DESCENTS) || marker.is(CLIFF_DESCENTS)
-                || marker.is(ALPINE_RIDGES) || marker.is(ROOTED_MASSIFS);
+                || marker.is(ALPINE_RIDGES) || marker.is(ROOTED_MASSIFS) || marker.is(HANGING_ISLANDS)
+                || marker.is(KARST_MASSIFS) || marker.is(BRANCHING_ISLES) || marker.is(STONY_CLIFFS)
+                || marker.is(NATURAL_DESCENTS);
     }
 }

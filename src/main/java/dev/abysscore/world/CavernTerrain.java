@@ -21,12 +21,24 @@ final class CavernTerrain {
     private static final BlockState LICHEN=Blocks.GLOW_LICHEN.defaultBlockState()
             .setValue(MultifaceBlock.getFaceProperty(Direction.DOWN), true);
     private final HighlandTerrain terrain;
+    private final KarstNetwork karst;
     private final AtomicReferenceArray<Region> regions = new AtomicReferenceArray<>(CACHE);
 
-    CavernTerrain(HighlandTerrain terrain) { this.terrain=terrain; }
+    CavernTerrain(HighlandTerrain terrain) { this(terrain, false); }
+
+    CavernTerrain(HighlandTerrain terrain, boolean chamberNetwork) {
+        this.terrain = terrain;
+        karst = chamberNetwork ? new KarstNetwork(terrain) : null;
+    }
 
     List<Cut> column(int x,int z,int ground) {
         if (ground<LOW) return List.of();
+        if (karst != null) {
+            var cuts = karst.column(x, z, ground);
+            if (cuts.isEmpty()) return cuts;
+            cuts.sort(Comparator.comparingInt(Cut::low));
+            return finish(cuts, x, z, ground);
+        }
         int ix=Math.floorDiv(x+REGION/2,REGION), iz=Math.floorDiv(z+REGION/2,REGION);
         ArrayList<Cut> cuts=null;
         double warp = 0, undulate=0, grit=0;
@@ -80,6 +92,10 @@ final class CavernTerrain {
             }
             if(!bridges.isEmpty()) { cuts.addAll(bridges); cuts.sort(Comparator.comparingInt(Cut::low)); }
         }
+        return finish(cuts, x, z, ground);
+    }
+
+    private List<Cut> finish(List<Cut> cuts, int x, int z, int ground) {
         var merged=new ArrayList<Cut>(cuts.size());
         for(var c:cuts) {
             if(!merged.isEmpty() && c.low()<=merged.getLast().high()+3) {
@@ -99,13 +115,17 @@ final class CavernTerrain {
             double radius=4.4+3.9*(1+HighlandTerrain.signed(shape,3));
             double f=1-Math.hypot(sx-x,sz-z)/radius;
             int height=c.high()-c.low()+1;
-            if (f>0 && height>=17) {
+            if (f>0 && height >= (karst == null ? 17 : 25)) {
                 double core=Math.pow(f, .83);
-                if ((shape&7)==1 && f>.45 && c.high()<ground-3) { // Partial stone pillars hold up the cavern.
+                if ((shape&7)==1 && f>.45 && c.high()<ground-3 && (karst == null || height >= 68)) {
                     lift=(int)(height*Math.min(1,core*2.15));
                 } else {
                     lift=(int)(core*(8+20*(1+HighlandTerrain.signed(shape,4))*.5));
                     drop=c.high()>=ground-1 ? 0 : (int)(core*(7+24*(1+HighlandTerrain.signed(shape,5))*.5));
+                }
+                if (karst != null && lift < height) {
+                    lift = Math.min(lift, height / 3);
+                    drop = Math.min(drop, height / 3);
                 }
             }
             boolean lichen=(pebble&31)==0 && lift==0 && style!=Style.ICE;
