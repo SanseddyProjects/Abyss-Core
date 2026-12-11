@@ -6,10 +6,43 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.biome.Biome;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import dev.abysscore.world.GeologyDiagnostics;
 
 @Mod(AbyssCore.ID)
 public final class AbyssCore {
     public static final String ID = "abyss_core";
+
+    public AbyssCore() {
+        if (Boolean.getBoolean("abysscore.geologyDiagnostics"))
+            NeoForge.EVENT_BUS.addListener(GeologyDiagnostics::register);
+    }
+    public static final ResourceKey<Biome> WEATHERED_MASSIFS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "weathered_massifs"));
+    public static final ResourceKey<Biome> NATURAL_MASSIFS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "natural_massifs"));
+    public static final ResourceKey<Biome> STRUCTURED_MASSIFS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "structured_massifs"));
+    public static final ResourceKey<Biome> SHARP_ESCARPMENTS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "sharp_escarpments"));
+    public static final ResourceKey<Biome> LAYERED_ECOLOGIES = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "layered_ecologies"));
+    public static final ResourceKey<Biome> SKY_ARCHWAYS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "sky_archways"));
+    public static final ResourceKey<Biome> SUBCLOUD_ECOLOGY = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "subcloud_ecology"));
+    public static final ResourceKey<Biome> VOLUMETRIC_MASSIFS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "volumetric_massifs"));
+    public static final ResourceKey<Biome> LAYERED_WALLS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "layered_walls"));
+    public static final ResourceKey<Biome> MASSIF_FLANKS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "massif_flanks"));
+    public static final ResourceKey<Biome> ROCKY_FLANKS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "rocky_flanks"));
+    public static final ResourceKey<Biome> FLANK_DESCENTS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "flank_descents"));
+    public static final ResourceKey<Biome> RIVER_VALLEYS = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "river_valleys"));
     public static final ResourceKey<Biome> NATURAL_DESCENTS = ResourceKey.create(Registries.BIOME,
             ResourceLocation.fromNamespaceAndPath(ID, "natural_descents"));
     public static final ResourceKey<Biome> STONY_CLIFFS = ResourceKey.create(Registries.BIOME,
@@ -59,6 +92,10 @@ public final class AbyssCore {
                 || marker.is(DEEP_TERRACES) || marker.is(WALKABLE_DESCENTS) || marker.is(CLIFF_DESCENTS)
                 || marker.is(ALPINE_RIDGES) || marker.is(ROOTED_MASSIFS) || marker.is(HANGING_ISLANDS)
                 || marker.is(KARST_MASSIFS) || marker.is(BRANCHING_ISLES) || marker.is(STONY_CLIFFS)
-                || marker.is(NATURAL_DESCENTS);
+                || marker.is(NATURAL_DESCENTS) || marker.is(RIVER_VALLEYS) || marker.is(FLANK_DESCENTS)
+                || marker.is(ROCKY_FLANKS) || marker.is(MASSIF_FLANKS) || marker.is(LAYERED_WALLS)
+                || marker.is(VOLUMETRIC_MASSIFS) || marker.is(WEATHERED_MASSIFS)
+                || marker.is(NATURAL_MASSIFS) || marker.is(STRUCTURED_MASSIFS) || marker.is(SHARP_ESCARPMENTS)
+                || marker.is(LAYERED_ECOLOGIES) || marker.is(SKY_ARCHWAYS) || marker.is(SUBCLOUD_ECOLOGY);
     }
 }

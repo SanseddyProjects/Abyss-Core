@@ -9,7 +9,7 @@
     {"name": "AbyssSky", "type": "float", "count": 3, "values":[0,0,0]},
     {"name": "AbyssWeather", "type": "float", "count": 3, "values":[1,0,0]},
     {"name": "AbyssSun", "type": "float", "count": 3, "values":[0,1,0]},
-    {"name": "AbyssBand", "type": "float", "count": 2, "values":[1015,1240]},
+    {"name": "AbyssBand", "type": "float", "count": 2, "values":[760,985]},
     {"name": "AbyssDepthScale", "type": "float", "count": 2, "values":[1,1]},
     {"name": "AbyssRoof", "type": "float", "count": 1, "values":[0]}
   ]

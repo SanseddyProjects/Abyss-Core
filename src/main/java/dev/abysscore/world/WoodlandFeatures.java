@@ -27,14 +27,19 @@ final class WoodlandFeatures {
     private static final BlockState MOSS=Blocks.MOSS_CARPET.defaultBlockState();
     private final HighlandTerrain terrain;
     private final VanillaSummits summits;
+    private final TreeGround treeGround;
+    private final boolean layeredWalls;
     private final Holder<Biome>[] biomes;
     private final AtomicReferenceArray<Entry> plans=new AtomicReferenceArray<>(2048);
     private final AtomicReferenceArray<Entry> alpinePlans=new AtomicReferenceArray<>(4096);
 
     @SuppressWarnings("unchecked")
-    WoodlandFeatures(HighlandTerrain terrain,VanillaSummits summits,Registry<Biome> registry) {
+    WoodlandFeatures(HighlandTerrain terrain, VanillaSummits summits, Registry<Biome> registry,
+                     TreeGround treeGround, boolean layeredWalls) {
         this.terrain=terrain;
         this.summits=summits;
+        this.treeGround=treeGround;
+        this.layeredWalls=layeredWalls;
         biomes=(Holder<Biome>[])new Holder<?>[Style.values().length];
         for(Style style:Style.values()) biomes[style.ordinal()]=registry.getHolderOrThrow(ResourceKey.create(
                 Registries.BIOME,ResourceLocation.fromNamespaceAndPath("abyss_core","woodland_"+style.id)));
@@ -92,9 +97,10 @@ final class WoodlandFeatures {
                 if(p==null||x0>p.x+REACH||x1<p.x-REACH||z0>p.z+REACH||z1<p.z-REACH)continue;
                 if(scale<=2) {
                     if(out==null)out=new ArrayList<>(8);
-                    for(var shape:p.crown)shape.emit(x,z,ground,rng,out);
-                    for(var shape:p.wood)shape.emit(x,z,ground,rng,out);
-                    if(scale==1)for(var detail:p.details)detail.emit(x,z,ground,rng,out);
+                    int clip = layeredWalls ? p.y - 1 : ground;
+                    for(var shape:p.crown)shape.emit(x,z,clip,rng,out);
+                    for(var shape:p.wood)shape.emit(x,z,clip,rng,out);
+                    if(scale==1)for(var detail:p.details)detail.emit(x,z,clip,rng,out);
                 } else {
                     if(p.y+p.height<=ground)continue;
                     int distanceX=Math.max(Math.max(x0-p.x,p.x-x1),0),distanceZ=Math.max(Math.max(z0-p.z,p.z-z1),0);
@@ -163,8 +169,14 @@ final class WoodlandFeatures {
             double clearing=terrain.noise(x,z,121,0x36C75L);
             int chance=style==Style.ANCIENT?20:style==Style.WINTER?40:style==Style.TROPICAL?78:60;
             if((rng&127)>=chance+31*clearing)break;
-            if(soilSlope(x,z,y,7)>(style==Style.ANCIENT?5:style==Style.CONIFER||style==Style.WINTER?8:6))continue;
-            result=make(style,x,y,z,rng);
+            if(!layeredWalls && soilSlope(x,z,y,7)>(style==Style.ANCIENT?5:style==Style.CONIFER||style==Style.WINTER?8:6))continue;
+            var samples = layeredWalls ? treeGround.around(x, z, REACH) : null;
+            int roots = layeredWalls ? Math.max(3, (style.radius + 1) / 3) : style == Style.ANCIENT ? 4 : 3;
+            int rootY = layeredWalls ? TreeSupport.floorNear(samples.at(x, z), y, 62) : y;
+            if (layeredWalls && (rootY < 1120 || rootY + 45 > MassifTerrain.CEILING)) continue;
+            var candidate = make(style, x, rootY, z, rng);
+            if (!supported(candidate, REACH, roots, samples)) continue;
+            result = candidate;
             break;
         }
         plans.set(slot,new Entry(key,result));
@@ -182,8 +194,9 @@ final class WoodlandFeatures {
                 if(p==null||x0>p.x+ALPINE_REACH||x1<p.x-ALPINE_REACH||z0>p.z+ALPINE_REACH||z1<p.z-ALPINE_REACH)continue;
                 if(scale<=2){
                     if(out==null)out=new ArrayList<>(8);
-                    for(var shape:p.crown)shape.emit(x,z,ground,rng,out);
-                    for(var shape:p.wood)shape.emit(x,z,ground,rng,out);
+                    int clip = layeredWalls ? p.y - 1 : ground;
+                    for(var shape:p.crown)shape.emit(x,z,clip,rng,out);
+                    for(var shape:p.wood)shape.emit(x,z,clip,rng,out);
                 }else{
                     boolean root=x0<=p.x&&p.x<=x1&&z0<=p.z&&p.z<=z1;
                     double d=Math.hypot(x-p.x,z-p.z);
@@ -216,10 +229,17 @@ final class WoodlandFeatures {
             boolean snowy=terrain.alpine.snowInCrown(x,z,y);
             double upper=Math.clamp((y-1635)/94.0,0,1);
             double chance=(.87+.47*glade)*(1-.88*upper);
-            if((h&255)<256*chance && !terrain.track(x,z,y) && soilSlope(x,z,y,4)<=14){
+            if((h&255)<256*chance && !terrain.track(x,z,y) && (layeredWalls || soilSlope(x,z,y,4)<=14)){
                 double grove=terrain.noise(x,z,104,0x5D730L)+.32*terrain.noise(x,z,41,0x7F12L);
                 boolean copper=grove>(snowy?.16:-.16) && ((h>>>14)&7)<(snowy?5:7);
-                result=copper&&!snowy&&y<1495&&(h>>>45&7)<5?makeCopperGrove(x,y,z,h):makeAlpine(copper,snowy,x,y,z,h,upper);
+                var samples = layeredWalls ? treeGround.around(x, z, ALPINE_REACH) : null;
+                int rootY = layeredWalls ? TreeSupport.floorNear(samples.at(x, z), y, 57) : y;
+                if (!layeredWalls || rootY >= 1120 && rootY + 38 <= MassifTerrain.CEILING) {
+                    var candidate = copper&&!snowy&&y<1495&&(h>>>45&7)<5
+                            ? makeCopperGrove(x,rootY,z,h) : makeAlpine(copper,snowy,x,rootY,z,h,upper);
+                    if (supported(candidate, ALPINE_REACH, layeredWalls ? 2 + candidate.height / 17 : 2, samples))
+                        result = candidate;
+                }
             }
         }
         alpinePlans.set(slot,new Entry(key,result));
@@ -383,13 +403,52 @@ final class WoodlandFeatures {
 
     private record Entry(long key,Plan tree){}
     private record Plan(int x,int y,int z,int height,Style style,List<Shape> crown,List<Shape> wood,List<Shape> details){}
-    private interface Shape {void emit(int x,int z,int ground,long h,List<HighlandFeatures.Span> out);}
+
+    @FunctionalInterface
+    interface TreeGround {
+        FlankFlora.Samples around(int x, int z, int radius);
+    }
+
+    private boolean supported(Plan tree, int reach, int roots, FlankFlora.Samples composed) {
+        if (treeGround == null) return true;
+        var samples = composed == null ? treeGround.around(tree.x, tree.z, reach) : composed;
+        var base = samples.at(tree.x, tree.z);
+        if (!base.floor(tree.y) || !base.clear(tree.y + 1, tree.y + tree.height + 2)
+                || !layeredWalls && base.sheltered(tree.y + tree.height)) return false;
+        if (layeredWalls) {
+            if (!TreeSupport.platform(samples, tree.x, tree.z, tree.y, roots)) return false;
+        } else {
+            for (int dz = -roots; dz <= roots; dz += roots) for (int dx = -roots; dx <= roots; dx += roots) {
+                if (dx == 0 && dz == 0) continue;
+                var root = samples.at(tree.x + dx, tree.z + dz);
+                if (!root.solid(tree.y - 2) || !root.solid(tree.y - 3) || !root.open(tree.y + 3)) return false;
+            }
+        }
+        for (var shape : tree.wood) if (!shape.fits(samples, tree.y)) return false;
+        for (var shape : tree.crown) if (!shape.fits(samples, tree.y)) return false;
+        return true;
+    }
+
+    private interface Shape {
+        void emit(int x, int z, int ground, long h, List<HighlandFeatures.Span> out);
+        default boolean fits(FlankFlora.Samples samples, int ground) { return true; }
+    }
     private record Fixed(int x,int z,int low,int high,BlockState state) implements Shape {
         public void emit(int x,int z,int ground,long h,List<HighlandFeatures.Span> out){
             if(x==this.x&&z==this.z&&high>ground)out.add(new HighlandFeatures.Span(Math.max(ground+1,low),high,state));
         }
     }
     private record Lobe(double x,double y,double z,double rx,double ry,double rz,BlockState state,boolean snow) implements Shape {
+        @Override public boolean fits(FlankFlora.Samples samples, int ground) {
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                double breadth = dx != 0 && dz != 0 ? .43 : .65;
+                var column = samples.at((int) Math.round(x + dx * rx * breadth), (int) Math.round(z + dz * rz * breadth));
+                double span = dx == 0 && dz == 0 ? ry : ry * .72;
+                if (!column.clear(Math.max(ground + 1, (int) Math.ceil(y - span)), (int) Math.floor(y + span))) return false;
+            }
+            return true;
+        }
+
         public void emit(int x,int z,int ground,long h,List<HighlandFeatures.Span> out){
             double dx=(x-this.x)/rx,dz=(z-this.z)/rz;
             double f=1-dx*dx-dz*dz+.14*HighlandTerrain.signed(h,(int)y);
@@ -402,6 +461,18 @@ final class WoodlandFeatures {
         }
     }
     private record Limb(double ax,double ay,double az,double bx,double by,double bz,double r1,double r2,BlockState state) implements Shape {
+        @Override public boolean fits(FlankFlora.Samples samples, int ground) {
+            for (int part = 0; part <= 4; part++) {
+                double t = part * .25;
+                double y = ay + t * (by - ay);
+                if (y <= ground + 2) continue;
+                var column = samples.at((int) Math.round(ax + t * (bx - ax)), (int) Math.round(az + t * (bz - az)));
+                double radius = r1 + t * (r2 - r1);
+                if (!column.clear(Math.max(ground + 1, (int) Math.ceil(y - radius)), (int) Math.floor(y + radius))) return false;
+            }
+            return true;
+        }
+
         public void emit(int x,int z,int g,long h,List<HighlandFeatures.Span> out){
             double rmax=Math.max(r1,r2);
             if(x<Math.min(ax,bx)-rmax||x>Math.max(ax,bx)+rmax||z<Math.min(az,bz)-rmax||z>Math.max(az,bz)+rmax)return;

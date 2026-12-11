@@ -11,8 +11,12 @@ final class SkyArches {
     private static final int[] OFFSETS={-6,0,6};
     private final HighlandTerrain land;
     private final CoastTerrain coast;
+    private final boolean sparse;
     private final AtomicReferenceArray<Entry> cache=new AtomicReferenceArray<>(256);
-    SkyArches(HighlandTerrain land,CoastTerrain coast){this.land=land;this.coast=coast;}
+    SkyArches(HighlandTerrain land,CoastTerrain coast){this(land,coast,false);}
+    SkyArches(HighlandTerrain land,CoastTerrain coast,boolean sparse){
+        this.land=land;this.coast=coast;this.sparse=sparse;
+    }
 
     List<HighlandFeatures.Span> spans(int x,int z,int ground){
         if(ground>1580)return List.of();
@@ -51,7 +55,9 @@ final class SkyArches {
         var centers=coast.stackCenters(tx,tz);
         var main=coast.centre(tx,tz);
         Arch best=null;
-        if(main!=null && (tx==0&&tz==0 || (land.hash(tx,tz,0x2BADL)&3)!=0)){
+        long regionHash=land.hash(tx,tz,0x2BADL);
+        boolean selected=(tx==0&&tz==0) || (sparse ? (regionHash&7)==0 : (regionHash&3)!=0);
+        if(main!=null && selected){
             for(int i=0;i<centers.size();i++){
                 var a=centers.get(i);
                 for(int j=-1;j<centers.size();j++){

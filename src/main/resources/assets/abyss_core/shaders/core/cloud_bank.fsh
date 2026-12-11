@@ -19,10 +19,11 @@ void main() {
         fragColor = vec4(AbyssSky, 1.0);
         return;
     }
-    vec4 nearPos = AbyssInvViewProj * vec4(vClip, -1.0, 1.0);
     vec4 pos = AbyssInvViewProj * vec4(vClip, sky ? 0.99999 : depth * 2.0 - 1.0, 1.0);
-    vec3 end = pos.xyz / pos.w;
-    vec3 ray = normalize(end - nearPos.xyz / nearPos.w);
-    fragColor = abyss_cloud(AbyssEye, ray, sky ? 15000.0 : length(end), AbyssSky, AbyssWeather, AbyssSun, AbyssBand);
+    // LevelRenderer's model-view matrix is rotation-only, so this is a camera-relative world offset.
+    vec3 cameraRelativeEnd = pos.xyz / pos.w;
+    vec3 ray = normalize(cameraRelativeEnd);
+    float reach = sky ? 15000.0 : length(cameraRelativeEnd);
+    fragColor = abyss_cloud(AbyssEye, ray, reach, AbyssSky, AbyssWeather, AbyssSun, AbyssBand);
     if (fragColor.a <= 0.0) discard;
 }

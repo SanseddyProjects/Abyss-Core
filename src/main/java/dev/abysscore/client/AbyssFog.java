@@ -70,6 +70,14 @@ public final class AbyssFog {
         return enclosure;
     }
 
+    public static float cloudDensity(Camera camera) {
+        if(!active(camera)) return 0F;
+        double y=camera.getPosition().y;
+        float entering=smooth(CloudBankRenderer.BOTTOM,CloudBankRenderer.BOTTOM+65F,y);
+        float leaving=1F-smooth(CloudBankRenderer.TOP-70F,CloudBankRenderer.TOP,y);
+        return Mth.clamp(entering*leaving,0F,1F);
+    }
+
     public static boolean caveRoofMasksSky(Camera camera) {
         if (caveDensity(camera)<.98F)return false;
         var pos=camera.getPosition();
@@ -90,10 +98,14 @@ public final class AbyssFog {
     public static void onFog(ViewportEvent.RenderFog event) {
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE) return;
         float cave = caveDensity(event.getCamera());
+        float cloud = cloudDensity(event.getCamera());
         float end = event.getFarPlaneDistance(), near = event.getNearPlaneDistance();
-        if (cave <= 0F || end <= near + 1F) return;
+        if ((cave <= 0F && cloud <= 0F) || end <= near + 1F) return;
         end = Mth.lerp(cave, end, Math.min(end, 620F));
-        event.setNearPlaneDistance(Math.min(Mth.lerp(cave, near, Math.min(47F, near)), end));
+        near = Mth.lerp(cave, near, Math.min(47F, near));
+        end = Mth.lerp(cloud,end,Math.min(end,700F));
+        near = Mth.lerp(cloud,near,145F);
+        event.setNearPlaneDistance(Math.min(near, end));
         event.setFarPlaneDistance(end);
         event.setFogShape(FogShape.SPHERE);
         event.setCanceled(true);
@@ -101,9 +113,15 @@ public final class AbyssFog {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onColor(ViewportEvent.ComputeFogColor event) {
+        float cloud = cloudDensity(event.getCamera());
         float cavern = caveDensity(event.getCamera());
-        if (cavern <= 0F) return;
         float r = event.getRed(), g = event.getGreen(), b = event.getBlue();
+        if(cloud>0F) {
+            r=Mth.lerp(cloud,r,.56F);
+            g=Mth.lerp(cloud,g,.64F);
+            b=Mth.lerp(cloud,b,.75F);
+        }
+        if (cavern <= 0F && cloud <= 0F) return;
         float light = Math.max(.035F, Math.max(r, Math.max(g, b)));
         event.setRed(Mth.lerp(cavern, r, light * .16F));
         event.setGreen(Mth.lerp(cavern, g, light * .19F));

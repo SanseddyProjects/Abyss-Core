@@ -24,7 +24,14 @@ abstract class CubicGeneratorMixin {
         var biomes = source.possibleBiomes();
         if (biomes.size() != 1) return;
         var marker = biomes.iterator().next();
-        int generation = marker.is(AbyssCore.NATURAL_DESCENTS) ? 21 : marker.is(AbyssCore.STONY_CLIFFS) ? 20 : marker.is(AbyssCore.BRANCHING_ISLES) ? 19 : marker.is(AbyssCore.KARST_MASSIFS) ? 18 : marker.is(AbyssCore.HANGING_ISLANDS) ? 17 : marker.is(AbyssCore.ROOTED_MASSIFS) ? 16 : marker.is(AbyssCore.ALPINE_RIDGES) ? 15 : marker.is(AbyssCore.CLIFF_DESCENTS) ? 14 : marker.is(AbyssCore.WALKABLE_DESCENTS) ? 13 : marker.is(AbyssCore.DEEP_TERRACES) ? 12 : marker.is(AbyssCore.ABYSS_WORLD) ? 11 : marker.is(AbyssCore.LARGE_BIOMES) ? 10 : marker.is(AbyssCore.WATERSHED_BIOME) ? 9 : marker.is(AbyssCore.RIVER_BIOME) ? 8 : marker.is(AbyssCore.SPILLWAY_BIOME) ? 7 : marker.is(AbyssCore.SUMMIT_BIOME) ? 6 : marker.is(AbyssCore.CAVERN_BIOME) ? 5 : marker.is(AbyssCore.HIGHLAND_BIOME) ? 4 : marker.is(AbyssCore.DECOR_BIOME) ? 3 : marker.is(AbyssCore.COAST_BIOME) ? 2 : 1;
+        int generation = marker.is(AbyssCore.SKY_ARCHWAYS) ? 33 :
+                marker.is(AbyssCore.LAYERED_ECOLOGIES) ? 32 :
+                marker.is(AbyssCore.STRUCTURED_MASSIFS) ? 30 : marker.is(AbyssCore.NATURAL_MASSIFS) ? 29 : marker.is(AbyssCore.WEATHERED_MASSIFS) ? 28 : marker.is(AbyssCore.VOLUMETRIC_MASSIFS) ? 27 :
+                marker.is(AbyssCore.LAYERED_WALLS) ? 26 :
+                marker.is(AbyssCore.MASSIF_FLANKS) ? 25 : marker.is(AbyssCore.ROCKY_FLANKS) ? 24 :
+                marker.is(AbyssCore.FLANK_DESCENTS) ? 23 :
+                marker.is(AbyssCore.RIVER_VALLEYS) ? 22 : marker.is(AbyssCore.NATURAL_DESCENTS) ? 21 : marker.is(AbyssCore.STONY_CLIFFS) ? 20 : marker.is(AbyssCore.BRANCHING_ISLES) ? 19 : marker.is(AbyssCore.KARST_MASSIFS) ? 18 : marker.is(AbyssCore.HANGING_ISLANDS) ? 17 : marker.is(AbyssCore.ROOTED_MASSIFS) ? 16 : marker.is(AbyssCore.ALPINE_RIDGES) ? 15 : marker.is(AbyssCore.CLIFF_DESCENTS) ? 14 : marker.is(AbyssCore.WALKABLE_DESCENTS) ? 13 : marker.is(AbyssCore.DEEP_TERRACES) ? 12 : marker.is(AbyssCore.ABYSS_WORLD) ? 11 : marker.is(AbyssCore.LARGE_BIOMES) ? 10 : marker.is(AbyssCore.WATERSHED_BIOME) ? 9 : marker.is(AbyssCore.RIVER_BIOME) ? 8 : marker.is(AbyssCore.SPILLWAY_BIOME) ? 7 : marker.is(AbyssCore.SUMMIT_BIOME) ? 6 : marker.is(AbyssCore.CAVERN_BIOME) ? 5 : marker.is(AbyssCore.HIGHLAND_BIOME) ? 4 : marker.is(AbyssCore.DECOR_BIOME) ? 3 : marker.is(AbyssCore.COAST_BIOME) ? 2 : 1;
+        if (marker.is(AbyssCore.SHARP_ESCARPMENTS)) generation = 31;
         if (generation == 1 && !marker.is(AbyssCore.CARRIER_BIOME)) return;
         result.setReturnValue(new MassifGenerator(level.getSeed(), level.registryAccess().registryOrThrow(Registries.BIOME), generation, level.registryAccess()));
     }

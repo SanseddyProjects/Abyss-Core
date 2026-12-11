@@ -3,6 +3,7 @@ package dev.abysscore.mixin;
 import dev.abysscore.world.SummitDonor;
 import io.github.pirut.chunks3.gen.OverworldGenerator;
 import io.github.pirut.chunks3.gen.SurfaceGenerator.Surface;
+import io.github.pirut.chunks3.gen.SurfaceGenerator.Tree;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,6 +18,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class SummitDonorMixin implements SummitDonor {
     @Unique private Shape abyssCore$shape;
     @Override public void abyssCore$setSummitShape(Shape shape){abyssCore$shape=shape;}
+    @Override public boolean abyssCore$allowsTree(int x, int y, int z, Tree kind) {
+        return abyssCore$shape == null || abyssCore$shape.treeFits(x, y, z, kind);
+    }
 
     @Inject(method="ground(II[I)V",at=@At("HEAD"),cancellable=true)
     private void abyssCore$ground(int x,int z,int[] out,CallbackInfo c){

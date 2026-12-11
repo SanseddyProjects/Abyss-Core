@@ -19,6 +19,7 @@ abstract class FarMistMixin {
     @Shadow @Final private int id;
     @Unique private int abyss$mistLocation = Integer.MIN_VALUE;
     @Unique private int abyss$caveLocation = -1;
+    @Unique private int abyss$cloudLocation = -1;
 
     @ModifyVariable(method = "link", at = @At("HEAD"), argsOnly = true, ordinal = 1)
     private static String abyss$addMist(String source) {
@@ -31,12 +32,14 @@ abstract class FarMistMixin {
                 
                 uniform float abyss_Mist;
                 uniform float abyss_Cave;
+                uniform float abyss_CloudFog;
                 """)
             .replace(apply, """
                 // Clouds are composited once using scene depth. Preserve the native LOD fades.
                 if (abyss_Mist > 0.5) {
                     fog = max(earth_edge, 1.0 - viewFade);
                     fog = max(fog, abyss_Cave * smoothstep(47.0,620.0,earth_distance));
+                    fog = max(fog, abyss_CloudFog * smoothstep(145.0,700.0,earth_distance));
                 }
                 """ + apply);
     }
@@ -46,10 +49,12 @@ abstract class FarMistMixin {
         if (abyss$mistLocation == Integer.MIN_VALUE) {
             abyss$mistLocation = GL20C.glGetUniformLocation(id, "abyss_Mist");
             abyss$caveLocation = GL20C.glGetUniformLocation(id, "abyss_Cave");
+            abyss$cloudLocation = GL20C.glGetUniformLocation(id, "abyss_CloudFog");
         }
         if (abyss$mistLocation < 0) return;
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
         GL20C.glUniform1f(abyss$mistLocation, CloudBankRenderer.replacesClouds(camera) ? 1F : 0F);
         if (abyss$caveLocation >= 0) GL20C.glUniform1f(abyss$caveLocation, AbyssFog.caveDensity(camera));
+        if (abyss$cloudLocation >= 0) GL20C.glUniform1f(abyss$cloudLocation, AbyssFog.cloudDensity(camera));
     }
 }

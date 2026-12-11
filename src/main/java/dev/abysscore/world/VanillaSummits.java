@@ -3,6 +3,7 @@ package dev.abysscore.world;
 import io.github.pirut.chunks3.gen.FarColumn;
 import io.github.pirut.chunks3.gen.OverworldGenerator;
 import io.github.pirut.chunks3.gen.SurfaceGenerator.Surface;
+import io.github.pirut.chunks3.gen.SurfaceGenerator.Tree;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.tags.BlockTags;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -24,10 +25,20 @@ final class VanillaSummits {
     private final AtomicReferenceArray<ShapedColumn> shapes=new AtomicReferenceArray<>(8192);
     final SummitHydrology hydrology;
     private final AtomicReferenceArray<DonorCube> cubes = new AtomicReferenceArray<>(CACHE);
+    private TreeFooting treeFooting;
+    private TreeFooting canopyFooting;
+
+    @FunctionalInterface
+    interface TreeFooting { boolean allowed(int x, int z, int y, Tree kind); }
+
+    void restrictTrees(TreeFooting exact, TreeFooting canopy) {
+        treeFooting = exact;
+        canopyFooting = canopy;
+    }
 
     VanillaSummits(HighlandTerrain terrain,long seed,RegistryAccess access,boolean reliefBack,boolean riversBack,int generation) {
         this.terrain=terrain;
-        watersheds=generation>=9?new Watersheds(terrain):null;
+        watersheds=generation>=9?new Watersheds(terrain,generation>=22,generation>=28):null;
         climate=generation>=9?new SummitClimate(access,seed,generation>=10):null;
         vanilla=new OverworldGenerator(seed,access);
         this.reliefBack=reliefBack;
@@ -49,11 +60,19 @@ final class VanillaSummits {
                     s=new Surface(s.biome(),s.top(),s.under(),s.trees()*2/3,s.spruce(),s.birch(),
                             s.grass(),s.flowers(),s.ferns(),s.broadleaf(),s.scrub());
                 // Grassland stays mostly open, with clusters of spruce on sheltered slopes.
-                if(!s.biome().is(Biomes.SNOWY_PLAINS) || !s.top().is(BlockTags.DIRT) || slope>5 || !shaped(x,z).onSummit())return s;
-                double grove=terrain.noise(x,z,96,0xF0175L);
-                int density=grove>-.1?(int)Math.round(6+grove*20):s.trees();
-                return new Surface(s.biome(),s.top(),s.under(),density,10,0,
-                        Math.max(175,s.grass()),s.flowers(),true,s.broadleaf(),s.scrub());
+                if(s.biome().is(Biomes.SNOWY_PLAINS) && s.top().is(BlockTags.DIRT) && slope<=5 && shaped(x,z).onSummit()){
+                    double grove=terrain.noise(x,z,96,0xF0175L);
+                    int density=grove>-.1?(int)Math.round(6+grove*20):s.trees();
+                    s = new Surface(s.biome(),s.top(),s.under(),density,10,0,
+                            Math.max(175,s.grass()),s.flowers(),true,s.broadleaf(),s.scrub());
+                }
+                if (canopyFooting != null && s.trees() > 0 && (slope > 3 || !canopyFooting.allowed(x, z, ground, s.broadleaf())))
+                    return new Surface(s.biome(), s.top(), s.under(), 0, s.spruce(), s.birch(),
+                            s.grass(), s.flowers(), s.ferns(), s.broadleaf(), s.scrub());
+                return s;
+            }
+            @Override public boolean treeFits(int x, int y, int z, Tree kind) {
+                return treeFooting == null || treeFooting.allowed(x, z, y + OFFSET, kind);
             }
         });
         hydrology=reliefBack?new SummitHydrology(terrain,this,riversBack):null;
@@ -88,7 +107,7 @@ final class VanillaSummits {
             int h=river.ground(), water=river.water();
             if(terrain.track(x,z,base)){h=base;water=Integer.MIN_VALUE;}
             if(water>h && h>=1404)t=1;
-            var p=new Profile(h,Math.clamp(h-OFFSET,-320,310),t,water);
+            var p=new Profile(h,Math.clamp(h-OFFSET,-320,310),t,water,river.shore(),river.riverMargin());
             shapes.set(slot,new ShapedColumn(key,p));
             return p;
         }
@@ -148,7 +167,12 @@ final class VanillaSummits {
         return out;
     }
 
-    record Profile(int ground,int stock,double blend,int water) {
+    Watersheds.Outlet outlet(int x, int z) { return watersheds.outlet(x, z); }
+
+    record Profile(int ground, int stock, double blend, int water, boolean riverBank, double riverMargin) {
+        Profile(int ground,int stock,double blend,int water) {
+            this(ground,stock,blend,water,false,Double.POSITIVE_INFINITY);
+        }
         boolean onSummit(){return blend>0;}
         boolean core(){return blend==1;}
     }

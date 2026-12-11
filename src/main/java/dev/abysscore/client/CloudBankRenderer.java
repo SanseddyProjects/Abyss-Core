@@ -26,7 +26,7 @@ import org.lwjgl.opengl.GL14C;
 
 @EventBusSubscriber(modid = AbyssCore.ID, value = Dist.CLIENT)
 public final class CloudBankRenderer {
-    private static final float BOTTOM = 1015F, TOP = 1240F;
+    static final float BOTTOM = 760F, TOP = 985F;
     private static ShaderInstance shader;
     private static TextureTarget sceneDepth;
     private static final Matrix4f INV = new Matrix4f();

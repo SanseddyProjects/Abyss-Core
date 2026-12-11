@@ -79,9 +79,10 @@ vec4 abyss_cloud(vec3 eye, vec3 ray, float reach, vec3 sky, vec3 weather, vec3 s
         vec3 nighttime = vec3(0.040, 0.057, 0.087);
         color = mix(nighttime, color, smoothstep(0.14, 0.46, weather.x));
         color = mix(color, sky, 0.75 * smoothstep(1800.0, 10300.0, distanceAlongRay));
-        float alpha = 1.0 - exp(-opacity * stride);
+        float segmentTransmission = exp(-opacity * stride);
+        float alpha = 1.0 - segmentTransmission;
         accumulated += transmission * alpha * color;
-        transmission *= 1.0 - alpha;
+        transmission *= segmentTransmission;
     }
     accumulated += transmission * haze * hazeColor;
     transmission *= 1.0 - haze;

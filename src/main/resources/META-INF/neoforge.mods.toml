@@ -4,7 +4,7 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="abyss_core"
-version="0.1.0-dev.30"
+version="0.1.0-dev.44"
 displayName="Abyss Core"
 description='''Prototype of a single tall landscape: rooted rock massifs, plateaus, spires and abysses.'''
 

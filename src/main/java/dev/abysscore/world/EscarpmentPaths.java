@@ -4,19 +4,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
-/** Descents laid into flank contours, with broad rest terraces between the switchbacks. */
+/** Local traverses connecting the summit, flank terraces and lower galleries. */
 final class EscarpmentPaths {
     static final int TILE=6400;
+    static final int CLIMB_HEIGHT = 15;
     private static final int BIN=128, SIDE=TILE/BIN, DROP=9, LOW=510;
     private static final int OPEN_FLANK_REACH=92;
     private final HighlandTerrain land;
-    private final boolean fullDescent, cliffFaces, naturalDescents;
+    private final boolean fullDescent, cliffFaces, naturalDescents, brokenDescents;
     private final CoastTerrain coast;
     private final AtomicReferenceArray<Tile> cache=new AtomicReferenceArray<>(128);
 
-    EscarpmentPaths(HighlandTerrain land,CoastTerrain coast,boolean fullDescent,boolean cliffFaces,boolean naturalDescents){
+    EscarpmentPaths(HighlandTerrain land, CoastTerrain coast, boolean fullDescent, boolean cliffFaces,
+                    boolean naturalDescents, boolean brokenDescents) {
         this.land=land;this.coast=coast;this.fullDescent=fullDescent;this.cliffFaces=cliffFaces;
         this.naturalDescents=naturalDescents;
+        this.brokenDescents=brokenDescents;
     }
 
     int shape(int x,int z,int original) {
@@ -32,7 +35,7 @@ final class EscarpmentPaths {
             if(edge>=(naturalDescents?OPEN_FLANK_REACH:cliffFaces?66:24)||distance>=dist0)continue;
             dist0=distance;
             edge0=edge;
-            floor=lerp(s.a.y,s.b.y,t);
+            floor=s.height(x,z,t);
             width=wide;
             if(cliffFaces){
                 outside=(x-lerp(s.a.x,s.b.x,t))*s.outX+(z-lerp(s.a.z,s.b.z,t))*s.outZ;
@@ -82,10 +85,40 @@ final class EscarpmentPaths {
         if(candidates==null)return false;
         for(var s:candidates){
             double t=s.projection(x,z);
-            if(Math.abs(height-lerp(s.a.y,s.b.y,t))>3)continue;
+            if(Math.abs(height-s.height(x,z,t))>3)continue;
             double dx=x-lerp(s.a.x,s.b.x,t),dz=z-lerp(s.a.z,s.b.z,t);
             double safe=fullDescent?Math.max(4.2,lerp(s.a.width,s.b.width,t)*.78):4.2;
             if(dx*dx+dz*dz<safe*safe)return true;
+        }
+        return false;
+    }
+
+    boolean climbFace(int x, int z, int height) {
+        if (!brokenDescents || height < LOW || height > 1530) return false;
+        Segment[] segments = candidates(x, z);
+        if (segments == null) return false;
+        for (Segment s : segments) {
+            if (s.fault == null) continue;
+            double t = s.projection(x, z);
+            double across = s.across(x, z, t);
+            if (Math.abs(across) > Math.max(3, lerp(s.a.width, s.b.width, t) * .73)
+                    || Math.abs(across - s.fault.vineOffset) > 2.4) continue;
+            double fromLip = s.fault.fromLip(t * s.run, across);
+            if ((Math.abs(fromLip) < 2 || s.fault.rise > 0 && Math.abs(fromLip + s.fault.ribWidth) < 2)
+                    && Math.abs(height - s.height(x, z, t)) <= 1) return true;
+        }
+        return false;
+    }
+
+    boolean nearTrack(int x, int z, double margin) {
+        Segment[] segments = candidates(x,z);
+        if (segments == null) return false;
+        for (var segment : segments) {
+            double t = segment.projection(x,z);
+            double dx = x - lerp(segment.a.x,segment.b.x,t);
+            double dz = z - lerp(segment.a.z,segment.b.z,t);
+            double reach = lerp(segment.a.width,segment.b.width,t) + margin;
+            if (dx * dx + dz * dz < reach * reach) return true;
         }
         return false;
     }
@@ -118,6 +151,8 @@ final class EscarpmentPaths {
                 if(route.size()<35)continue;
                 if(tile.paths.stream().anyMatch(old->overlaps(old,route)))continue;
                 tile.paths.add(route);
+                double traveled = 0, nextFault = 105 + 75 * unit(h + i, 16);
+                int faults = 0;
                 for(int n=1;n<route.size();n++){
                     Point a=route.get(n-1), b=route.get(n);
                     double nx=b.z-a.z,nz=a.x-b.x,hyp=Math.hypot(nx,nz);
@@ -126,7 +161,19 @@ final class EscarpmentPaths {
                     // Fade the cliff into the natural crown over the first short approach.
                     double strengthA=cliffFaces?smooth((n-1)/9.0):0;
                     double strengthB=cliffFaces?smooth(n/9.0):0;
-                    tile.add(new Segment(a,b,nx,nz,strengthA,strengthB),naturalDescents);
+                    Fault fault = null;
+                    if (brokenDescents && n > 5 && n < route.size() - 4 && hyp >= 27
+                            && a.y - b.y >= 8 && traveled + hyp * .5 >= nextFault) {
+                        long bits = land.hash(tx, tz, (h + i) ^ n * 0xD1B54A32D192ED03L);
+                        fault = new Fault(hyp * (.52 + .11 * unit(bits, 0)), 4 + 5.2 * unit(bits, 1),
+                                faults == 0 || unit(bits, 2) > .40 ? 5 + (int) (3 * unit(bits, 3)) : 0,
+                                .38 * HighlandTerrain.signed(bits, 4), Math.TAU * unit(bits, 5),
+                                1.65 * HighlandTerrain.signed(bits, 6));
+                        nextFault = traveled + hyp * .5 + 150 + 235 * unit(bits, 7);
+                        faults++;
+                    }
+                    tile.add(new Segment(a,b,nx,nz,strengthA,strengthB,hyp,fault),naturalDescents);
+                    traveled += hyp;
                 }
             }
         }
@@ -292,11 +339,33 @@ final class EscarpmentPaths {
     private static double distance(Point a,Point b){return Math.hypot(a.x-b.x,a.z-b.z);}
     private static double smooth(double t){t=Math.clamp(t,0,1);return t*t*(3-2*t);}
     private static double lerp(double a,double b,double t){return a+(b-a)*t;}
+    private static double unit(long bits,int part){return .5 + .5 * HighlandTerrain.signed(bits,part);}
     record Point(double x,double z,double y,double width){}
-    private record Segment(Point a,Point b,double outX,double outZ,double rockA,double rockB){
+    private record Fault(double lip, double ribWidth, int rise, double skew, double phase, double vineOffset) {
+        double fromLip(double along, double across) {
+            double offset = Math.clamp(across, -18, 18);
+            double shift = Math.clamp(offset * skew + 1.05 * Math.sin(offset * .58 + phase), -3.2, 3.2);
+            return along - lip - shift;
+        }
+    }
+
+    private record Segment(Point a,Point b,double outX,double outZ,double rockA,double rockB,double run,Fault fault){
         double projection(int x,int z){
             double dx=b.x-a.x,dz=b.z-a.z;
             return Math.clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1);
+        }
+
+        double across(int x, int z, double t) {
+            return (x - lerp(a.x, b.x, t)) * outX + (z - lerp(a.z, b.z, t)) * outZ;
+        }
+
+        double height(int x, int z, double t) {
+            if (fault == null || t == 0 || t == 1) return lerp(a.y, b.y, t);
+            // A thin fracture face separates rock benches at different heights.
+            double offset = fault.fromLip(t * run, across(x, z, t));
+            double drop = offset >= 0 ? 1 : 0;
+            double rib = fault.rise > 0 && offset >= -fault.ribWidth ? 1 - drop : 0;
+            return lerp(a.y, b.y, t * .20 + drop * .80) + fault.rise * rib;
         }
     }
 

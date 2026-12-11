@@ -14,15 +14,28 @@ final class CoastTerrain {
     private final long seed;
     private final boolean cloudIslands;
     private final boolean fracturedCoast;
+    private final boolean softSlopes;
+    private final boolean sharpBoundary;
     private final AtomicReferenceArray<Cell> cells = new AtomicReferenceArray<>(CACHE);
 
     CoastTerrain(long seed) { this(seed,false); }
     CoastTerrain(long seed,boolean cloudIslands) { this(seed, cloudIslands, false); }
 
     CoastTerrain(long seed, boolean cloudIslands, boolean fracturedCoast) {
+        this(seed, cloudIslands, fracturedCoast, false);
+    }
+
+    CoastTerrain(long seed, boolean cloudIslands, boolean fracturedCoast, boolean softSlopes) {
+        this(seed, cloudIslands, fracturedCoast, softSlopes, false);
+    }
+
+    CoastTerrain(long seed, boolean cloudIslands, boolean fracturedCoast, boolean softSlopes,
+                 boolean sharpBoundary) {
         this.seed = seed;
         this.cloudIslands = cloudIslands;
         this.fracturedCoast = fracturedCoast;
+        this.softSlopes = softSlopes;
+        this.sharpBoundary = sharpBoundary;
     }
 
     int height(int x, int z) {
@@ -48,7 +61,8 @@ final class CoastTerrain {
     }
 
     private double bodyHeight(Body body, double x, double z, double floor, double rim, double hill) {
-        return fracturedCoast ? body.shelves(x, z, floor, rim, hill) : body.height(x, z, floor, rim, hill);
+        return fracturedCoast ? body.shelves(x, z, floor, rim, hill, softSlopes, sharpBoundary)
+                : body.height(x, z, floor, rim, hill, sharpBoundary);
     }
 
     /** Side-islands rise out of the cloud sea with a real rock base underneath. */
@@ -71,6 +85,8 @@ final class CoastTerrain {
         var b=cell(cx,cz).body();
         return b==null?null:new Centre(b.x(),b.z(),b.peak());
     }
+
+    Body mainBody(int cx, int cz) { return cell(cx, cz).body(); }
 
     record Centre(double x,double z,double peak){}
 
@@ -114,8 +130,8 @@ final class CoastTerrain {
                 double lo=0,hi=radius*1.7;
                 for(int n=0;n<11;n++){
                     double mid=(lo+hi)*.5, sx=x+dirX*mid,sz=z+dirZ*mid;
-                    double surface=body.height(sx,sz,FLOOR,0,0);
-                    if(buttress!=null)surface=Math.max(surface,buttress.height(sx,sz,FLOOR,0,0));
+                    double surface=body.height(sx,sz,FLOOR,0,0,sharpBoundary);
+                    if(buttress!=null)surface=Math.max(surface,buttress.height(sx,sz,FLOOR,0,0,sharpBoundary));
                     if(surface>985)lo=mid;else hi=mid;
                 }
                 double width=128+unit(rng,67+i)*133;
@@ -150,7 +166,7 @@ final class CoastTerrain {
         }
     }
 
-    private record Body(double x, double z, double radius, double aspect, double cos,
+    record Body(double x, double z, double radius, double aspect, double cos,
                         double sin, double peak, double shelf, boolean needle) {
         static Body of(double x, double z, double radius, double aspect, double angle,
                        double peak, double shelf, boolean needle) {
@@ -158,12 +174,18 @@ final class CoastTerrain {
         }
 
         double height(double wx, double wz, double bottom, double rim, double hill) {
+            return height(wx, wz, bottom, rim, hill, false);
+        }
+
+        double height(double wx, double wz, double bottom, double rim, double hill, boolean sharpBoundary) {
             double dx = wx - x, dz = wz - z;
             if (Math.abs(dx) >= radius * 1.06 || Math.abs(dz) >= radius * 1.06) return bottom;
             double a = (dx * cos + dz * sin) / radius, b = (dz * cos - dx * sin) / (radius * aspect);
             double distance = Math.sqrt(a * a + b * b);
             double d = distance * (1 + rim * (needle ? .04 : .053));
-            if (d >= 1) return bottom;
+            double angle = Math.atan2(b, a);
+            double edge = sharpBoundary && !needle ? edgeField(distance, angle, rim) : 1 - d;
+            if (edge <= 0) return bottom;
             double body;
             if (needle) {
                 body = .20 * smooth((1 - d) / .48) + .80 * smooth((.65 - d) / .50);
@@ -177,10 +199,18 @@ final class CoastTerrain {
                      + .25 * smooth((.64 + step * .45 + shelf - d) / .14)
                      + .12 * smooth((1 - d) / (.63 - shelf));
             }
+            if (sharpBoundary && !needle) {
+                body = Math.max(body, edgeRim(edge, rim));
+            }
             return bottom + (peak + hill - bottom) * body;
         }
 
-        double shelves(double wx, double wz, double bottom, double rim, double hill) {
+        double shelves(double wx, double wz, double bottom, double rim, double hill, boolean softSlopes) {
+            return shelves(wx, wz, bottom, rim, hill, softSlopes, false);
+        }
+
+        double shelves(double wx, double wz, double bottom, double rim, double hill, boolean softSlopes,
+                       boolean sharpBoundary) {
             double dx = wx - x, dz = wz - z;
             if (Math.abs(dx) >= radius * 1.23 || Math.abs(dz) >= radius * 1.23) return bottom;
             double a = (dx * cos + dz * sin) / radius, b = (dz * cos - dx * sin) / (radius * aspect);
@@ -189,15 +219,36 @@ final class CoastTerrain {
             double arc = Math.atan2(b, a);
             double d = distance * (1 + .071 * Math.sin(3 * arc + cos)
                     + .063 * Math.cos(5 * arc + sin) + .038 * Math.sin(9 * arc + rim * 1.5) + .036 * rim);
-            if (d >= 1) return bottom;
+            double edge = sharpBoundary && !needle ? edgeField(distance, arc, rim) : 1 - d;
+            if (edge <= 0) return bottom;
             double faults = .027 * Math.sin(4 * arc + 2 * cos) + .014 * rim;
             double rock = .29 * smooth((1 - d) / .20)
                     + .31 * smooth((.92 - d) / .155)
-                    + .327 * smooth((.79 - d) / .148)
-                    + .027 * smooth((.67 + faults - d) / .032)
+                    + .327 * smooth((.79 - d) / .148);
+            if (softSlopes) {
+                rock += .027 * smooth((.692 + faults * .8 - d) / .079)
+                      + .026 * smooth((.625 - faults * .6 - d) / .079)
+                      + .020 * smooth((.567 + faults * .5 - d) / .067);
+            } else {
+                rock = rock + .027 * smooth((.67 + faults - d) / .032)
                     + .026 * smooth((.601 - faults * .8 - d) / .026)
                     + .020 * smooth((.549 + faults * .7 - d) / .028);
+            }
+            if (sharpBoundary && !needle) {
+                rock = Math.max(rock, edgeRim(edge, rim));
+            }
             return bottom + (peak + hill * .52 - bottom) * rock;
+        }
+
+        private static double edgeRim(double edge, double warp) {
+            return (.975 + .008 * warp) * smooth((.26 - edge) / .02);
+        }
+
+        private double edgeField(double distance, double angle, double warp) {
+            double deformation = .035 * Math.sin(3 * angle + cos * 2)
+                    + .027 * Math.cos(5 * angle + sin * 3)
+                    + .015 * Math.sin(11 * angle + warp * 1.5) + .014 * warp;
+            return 1 - distance * (1 + deformation);
         }
     }
 

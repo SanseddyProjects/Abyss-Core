@@ -10,6 +10,9 @@ final class HighlandTerrain {
     private final long seed;
     private final boolean cliffFaces;
     private final boolean fracturedCoast;
+    private final boolean softSlopes;
+    private final boolean geometryDescents;
+    private final boolean sharpBoundary;
     final AlpineTerrain alpine;
     final EscarpmentPaths escarpments;
     private final AtomicReferenceArray<Reach> rivers = new AtomicReferenceArray<>(CACHE);
@@ -40,12 +43,41 @@ final class HighlandTerrain {
 
     HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
                     boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, rootedOutcrops, fracturedCoast, naturalDescents, false);
+    }
+
+    HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
+                    boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents, boolean softSlopes) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, rootedOutcrops, fracturedCoast,
+                naturalDescents, softSlopes, false);
+    }
+
+    HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
+                    boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents, boolean softSlopes,
+                    boolean brokenDescents) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, rootedOutcrops, fracturedCoast, naturalDescents,
+                softSlopes, brokenDescents, false);
+    }
+
+    HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
+                    boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents, boolean softSlopes,
+                    boolean brokenDescents, boolean geometryDescents) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, rootedOutcrops, fracturedCoast, naturalDescents,
+                softSlopes, brokenDescents, geometryDescents, false);
+    }
+
+    HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
+                    boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents, boolean softSlopes,
+                    boolean brokenDescents, boolean geometryDescents, boolean sharpBoundary) {
         this.seed=seed;
         this.cliffFaces=cliffFaces;
         this.fracturedCoast = fracturedCoast;
-        coast=new CoastTerrain(seed,rootedOutcrops,fracturedCoast);
+        this.softSlopes = softSlopes;
+        this.geometryDescents = geometryDescents;
+        this.sharpBoundary = sharpBoundary;
+        coast=new CoastTerrain(seed,rootedOutcrops,fracturedCoast,softSlopes,sharpBoundary);
         alpine=alpineSurface?new AlpineTerrain(this):null;
-        escarpments=rugged?new EscarpmentPaths(this,coast,fullDescent,cliffFaces,naturalDescents):null;
+        escarpments=rugged?new EscarpmentPaths(this,coast,fullDescent,cliffFaces,naturalDescents,brokenDescents):null;
     }
 
     int relief(int x,int z) {
@@ -60,10 +92,10 @@ final class HighlandTerrain {
             original=(int)Math.round(original+(terrace-original)*amount);
         }
         if(alpine!=null)original=Math.max(original,coast.outcrop(x,z));
-        return escarpments==null?original:escarpments.shape(x,z,original);
+        return escarpments==null || geometryDescents || sharpBoundary ? original : escarpments.shape(x,z,original);
     }
 
-    boolean track(int x,int z,int y){return escarpments!=null&&escarpments.track(x,z,y);}
+    boolean track(int x,int z,int y){return !geometryDescents&&!sharpBoundary&&escarpments!=null&&escarpments.track(x,z,y);}
 
     int baseRelief(int x, int z) {
         int base = coast.height(x, z);
@@ -92,6 +124,7 @@ final class HighlandTerrain {
 
     private int fracturedRelief(int x, int z, int base) {
         if (base < 940) return base;
+        if (softSlopes) return rollingRelief(x, z, base);
         double shoulders = smooth((base - 940) / 370.0);
         double bend = noise(x, z, 330, 0xC229L) * 114;
         double valley = Math.abs(noise(x + bend, z - bend, 385, 0x2F426L));
@@ -104,6 +137,19 @@ final class HighlandTerrain {
         double roughness = noise(x, z, 88, 0x9835L) * 17 + noise(x, z, 28, 0x3A91L) * 6;
         return Math.min(MassifTerrain.CEILING - 42,
                 (int) Math.round(base + shoulders * (uplift + erosion + roughness)));
+    }
+
+    private int rollingRelief(int x, int z, int base) {
+        double shoulders = smooth((base - 940) / 370.0);
+        double bend = noise(x, z, 460, 0xC229L) * 110;
+        double valley = Math.abs(noise(x + bend, z - bend, 460, 0x2F426L));
+        double ridge = 1 - Math.abs(noise(x + bend * .62, z - bend * .62, 305, 0xBD6A3L));
+        double highland = smooth((noise(x, z, 780, 0x9DE1L) + .14) / .65);
+        double hills = 83 * ridge * ridge * highland + 25 * noise(x, z, 210, 0x9835L);
+        double gullies = -54 * smooth((.44 - valley) / .44);
+        double detail = 6 * noise(x, z, 83, 0x9835L) + 1.8 * noise(x, z, 27, 0x3A91L);
+        return Math.min(MassifTerrain.CEILING - 42,
+                (int) Math.round(base + shoulders * (hills + gullies + detail)));
     }
 
     int height(int x, int z) { return sample(x, z).ground(); }
@@ -176,7 +222,9 @@ final class HighlandTerrain {
     long hash(int x,int z,long salt) { return MassifTerrain.mix(seed ^ x*0x9E3779B97F4A7C15L ^ z*0xC2B2AE3D27D4EB4FL ^ salt); }
     static double signed(long h,int n) { return ((MassifTerrain.mix(h+n*0x632BE59BD9B4E019L)>>>11)*0x1.0p-53)*2-1; }
     private static double smooth(double t) { t=Math.clamp(t,0,1); return t*t*(3-2*t); }
-    record Profile(int ground,int water,boolean shore) {}
+    record Profile(int ground, int water, boolean shore, double riverMargin) {
+        Profile(int ground, int water, boolean shore) { this(ground, water, shore, Double.POSITIVE_INFINITY); }
+    }
     private record Reach(long key,Channel channel) {}
     private record Channel(int x,int z,double cos,double sin,double length,int water,long bits) {
         double along(int x,int z) { return (x-this.x)*cos+(z-this.z)*sin; }

@@ -5,10 +5,14 @@ import io.github.pirut.chunks3.far.Far;
 import io.github.pirut.chunks3.gen.CubeGenerator;
 import io.github.pirut.chunks3.gen.FarColumn;
 import io.github.pirut.chunks3.gen.FarSurfacePacket;
+import io.github.pirut.chunks3.gen.SurfaceGenerator.Tree;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.MultifaceBlock;
@@ -31,6 +35,7 @@ public final class MassifGenerator implements CubeGenerator {
             GRAVEL = Blocks.GRAVEL.defaultBlockState(), PEBBLES = Blocks.COARSE_DIRT.defaultBlockState();
     private static final BlockState FALLING = WATER.setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL,8);
     private static final BlockState SHELF=Blocks.TUFF.defaultBlockState();
+    private static final BlockState MOSS=Blocks.MOSS_BLOCK.defaultBlockState();
     private static final BlockState ANDESITE = Blocks.ANDESITE.defaultBlockState();
     private static final BlockState MOSSY_STONE = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
     private static final BlockState ROOF_LICHEN=Blocks.GLOW_LICHEN.defaultBlockState().setValue(MultifaceBlock.getFaceProperty(Direction.UP),true);
@@ -50,33 +55,75 @@ public final class MassifGenerator implements CubeGenerator {
     private final SkyArches skyArches;
     private final MassifLandmarks landmarks;
     private final CavernLinks cavernLinks;
+    private final FlankGeology flankGeology;
+    private final FlankFlora flankFlora;
+    private final RiverOutlets outlets;
+    private final boolean rockyFlanks;
+    private final boolean macroFlanks;
+    private final boolean layeredWalls;
+    private final boolean independent;
+    private final boolean weathered;
+    private final boolean naturalized;
+    private final boolean structured;
+    private final RegistryAccess registries;
     private final Holder<Biome> biome;
+    private final Holder<Biome> subcloudBiome;
     private final List<Holder<Biome>> farBiomes;
     private final IdMap<Holder<Biome>> biomeIds;
     private final AtomicReferenceArray<Column> columns = new AtomicReferenceArray<>(CACHE_SIZE);
+    private final AtomicReferenceArray<TreeFooting> donorFooting = new AtomicReferenceArray<>(8192);
 
     public MassifGenerator(long seed, Registry<Biome> biomes, int generation) {
         this(seed,biomes,generation,null);
     }
 
     public MassifGenerator(long seed, Registry<Biome> biomes, int generation, RegistryAccess access) {
+        registries = access;
         this.generation = generation;
+        rockyFlanks = generation >= 24;
+        macroFlanks = generation >= 25;
+        layeredWalls = generation >= 26;
+        independent = generation >= 27;
+        weathered = generation >= 28;
+        naturalized = generation >= 29;
+        structured = generation >= 30;
         legacySpillways = generation < 18;
         stonyCliffs = generation >= 20;
         highland = generation >= 4 ? new HighlandTerrain(seed, generation>=11, generation>=13, generation>=14,
-                generation>=15, generation==15 || generation==16, generation>=18, generation>=21) : null;
+                generation>=15, generation==15 || generation==16, generation>=18, generation>=21, generation>=22,
+                generation==23, rockyFlanks, generation>=31) : null;
         caves = generation >= 5 ? new CavernTerrain(highland, generation>=18) : null;
         cavernLinks=generation>=12?new CavernLinks(highland,caves,generation>=13,generation>=21):null;
         summits = generation >= 6 ? new VanillaSummits(highland,seed,java.util.Objects.requireNonNull(access), generation>=7,generation>=8,generation) : null;
+        flankGeology = generation >= 23 ? new FlankGeology(highland, rockyFlanks, summits, macroFlanks, layeredWalls,
+                independent, weathered, naturalized, structured) : null;
+        flankFlora = flankGeology == null ? null : new FlankFlora(highland, rockyFlanks, macroFlanks, layeredWalls, weathered,
+                naturalized, structured, independent ? flankGeology::climbLane : null);
         terrain = summits != null ? summits::height : highland != null ? highland::height
                 : generation >= 2 ? new CoastTerrain(seed)::height : new MassifTerrain(seed)::height;
         decor = generation >= 3 && summits == null ? new SurfaceDecor(seed, terrain) : null;
         wilderness = highland == null || summits != null ? null : new HighlandFeatures(highland, decor);
-        woodland=generation>=11?new WoodlandFeatures(highland,summits,biomes):null;
+        woodland=generation>=11?new WoodlandFeatures(highland,summits,biomes,
+                macroFlanks ? this::treeGround : null, layeredWalls):null;
         arches=generation>=11?new StoneArches(highland,summits):null;
-        skyArches=generation==15?new SkyArches(highland,highland.coast):null;
+        skyArches=generation==15?new SkyArches(highland,highland.coast)
+                :generation>=33?new SkyArches(highland,highland.coast,true):null;
         landmarks = generation >= 16 ? new MassifLandmarks(highland, summits, generation>=17, generation>=19) : null;
+        outlets = weathered ? new RiverOutlets(summits, highland, this::baseSurface) : null;
+        if (layeredWalls) summits.restrictTrees(this::donorTreeFits, this::donorCanopyFits);
         biome = biomes.getHolderOrThrow(switch (generation) {
+            case 33 -> AbyssCore.SKY_ARCHWAYS;
+            case 32 -> AbyssCore.LAYERED_ECOLOGIES;
+            case 31 -> AbyssCore.SHARP_ESCARPMENTS;
+            case 30 -> AbyssCore.STRUCTURED_MASSIFS;
+            case 29 -> AbyssCore.NATURAL_MASSIFS;
+            case 28 -> AbyssCore.WEATHERED_MASSIFS;
+            case 27 -> AbyssCore.VOLUMETRIC_MASSIFS;
+            case 26 -> AbyssCore.LAYERED_WALLS;
+            case 25 -> AbyssCore.MASSIF_FLANKS;
+            case 24 -> AbyssCore.ROCKY_FLANKS;
+            case 23 -> AbyssCore.FLANK_DESCENTS;
+            case 22 -> AbyssCore.RIVER_VALLEYS;
             case 21 -> AbyssCore.NATURAL_DESCENTS;
             case 20 -> AbyssCore.STONY_CLIFFS;
             case 19 -> AbyssCore.BRANCHING_ISLES;
@@ -99,6 +146,7 @@ public final class MassifGenerator implements CubeGenerator {
             case 2 -> AbyssCore.COAST_BIOME;
             default -> AbyssCore.CARRIER_BIOME;
         });
+        subcloudBiome = generation >= 32 ? biomes.getHolderOrThrow(AbyssCore.SUBCLOUD_ECOLOGY) : biome;
         biomeIds = biomes.asHolderIdMap();
         farBiomes = Collections.nCopies(16, biome);
     }
@@ -111,6 +159,18 @@ public final class MassifGenerator implements CubeGenerator {
 
     @Override public String id() { return "abyss_core:massifs_v" + generation; }
     @Override public String farFingerprint() { return switch (generation) {
+        case 33 -> "abyss-sky-archways-v1";
+        case 32 -> "abyss-layered-ecologies-v1";
+        case 31 -> "abyss-sharp-escarpments-v1";
+        case 30 -> "abyss-structured-massifs-v1";
+        case 29 -> "abyss-natural-massifs-v1";
+        case 28 -> "abyss-weathered-massifs-v1";
+        case 27 -> "abyss-volumetric-massifs-v1";
+        case 26 -> "abyss-layered-walls-v1";
+        case 25 -> "abyss-massif-flanks-v2";
+        case 24 -> "abyss-rocky-flanks-v1";
+        case 23 -> "abyss-flank-descents-v3";
+        case 22 -> "abyss-river-valleys-v1";
         case 21 -> "abyss-natural-descents-v1";
         case 20 -> "abyss-stony-cliffs-v1";
         case 19 -> "abyss-branching-isles-v1";
@@ -137,18 +197,38 @@ public final class MassifGenerator implements CubeGenerator {
     @Override public int seaLevel() { return FLOOR; }
     @Override public boolean barren(int x, int z, int y) { return y < 0; }
     @Override public int surfaceY(int x, int z) {
+        int top = baseSurface(x, z);
+        if (outlets != null) {
+            var spill = outlets.at(x, z, summits.sample(x, z));
+            if (spill != null) return spill.high();
+        }
+        return top;
+    }
+
+    private int baseSurface(int x, int z) {
         if (highland == null) return terrain.applyAsInt(x, z);
-        int ground, top;
-        if(summits!=null) {
-            var p=summits.sample(x,z);
-            ground=p.ground();top=Math.max(ground,p.water());
+        var summit = summits == null ? null : summits.sample(x, z);
+        int ground, water;
+        if (summit != null) {
+            ground = summit.ground();
+            water = summit.water();
         } else {
             var p=highland.sample(x,z);
-            ground=p.ground();top=Math.max(ground,p.water());
+            ground=p.ground();water=p.water();
         }
-        if (caves != null) {
-            for (var c : caves.column(x,z,ground)) {
-                if (top>=c.openLow() && top<=c.openHigh()) top=c.openLow()-1;
+        int top = Math.max(ground, water);
+        var cuts = caves == null ? List.<CavernTerrain.Cut>of() : caves.column(x, z, ground);
+        for (var c : cuts) if (top >= c.openLow() && top <= c.openHigh()) top = c.openLow() - 1;
+        if (flankGeology != null && summit != null && water <= ground) {
+            var field = flankGeology.field(flankGeology.plan(x, z, x, z), x, z, summit);
+            if (field != null) {
+                if (!macroFlanks) top = field.surface(top);
+                else if (top <= field.high) {
+                    var hall = ground < 250 ? null : cavernLinks.column(x, z);
+                    var site = new FlankFlora.Sample(ground, water, field, cuts, hall, false, true);
+                    top = field.high;
+                    while (top > MassifTerrain.FLOOR && !site.solid(top)) top--;
+                }
             }
         }
         return generation < 17 ? top : landmarks.islandSurface(x, z, top);
@@ -163,22 +243,112 @@ public final class MassifGenerator implements CubeGenerator {
             var p=summits.sample(x,z);
             if(p.onSummit() && y>=p.ground()-VanillaSummits.EXTRA) return visibleSummitBiome(x,y,z);
         }
+        if(generation>=32 && y>=0 && y<1015) {
+            var profile=summits.sample(x,z);
+            if(profile.ground()>=0 && profile.ground()<1015 && Math.abs((long)y-profile.ground())<=24) {
+                int surface=baseSurface(x,z);
+                if(y>=surface-4 && y<=surface+12 && lowerSurfaceSuitable(x,z,surface,profile,1))
+                    return subcloudBiome;
+            }
+        }
         return biome;
     }
     @Override public boolean handlesInitialPopulation() { return true; }
     @Override public boolean zoomSnapshotsOffThread() { return true; }
     @Override public int lowestGround(int cubeX, int cubeZ) { return column(cubeX, cubeZ).min(); }
-    @Override public int lowestSurface(int cubeX, int cubeZ) { return lowestGround(cubeX, cubeZ); }
+    @Override public int lowestSurface(int cubeX, int cubeZ) {
+        var c = column(cubeX, cubeZ);
+        int first = c.flankCubes() == null ? -1 : c.flankCubes().nextSetBit(0);
+        return Math.min(c.min(), first >= 0 ? FLOOR + first * 16
+                : macroFlanks ? Integer.MAX_VALUE : c.flanks().low());
+    }
     @Override public int highestSurface(int cubeX, int cubeZ) { return column(cubeX, cubeZ).contentMax(); }
 
+    private boolean hasFlank(Column c, int y0) {
+        return macroFlanks ? c.flankCubes().get((y0 - FLOOR) >> 4)
+                : y0 <= c.flanks().high() + FlankFlora.HEIGHT_MARGIN && y0 + 15 >= c.flanks().low()
+                    || y0 <= c.climbMax() && y0 + 15 >= c.climbMin();
+    }
+
+    private enum CubeKind { OUTSIDE_WORLD, ABOVE_CONTENT, BURIED_ROCK, MIXED }
+
+    record GeologyColumn(int ground, int water, FlankGeology.Field field) {
+        boolean solid(int y) { return field == null ? y <= ground : field.solid(y); }
+    }
+
+    GeologyColumn geologyColumn(int x, int z) {
+        if (summits == null || flankGeology == null) return new GeologyColumn(terrain.applyAsInt(x, z), FLOOR, null);
+        var profile = summits.sample(x, z);
+        var field = flankGeology.field(flankGeology.plan(x, z, x, z), x, z, profile);
+        return new GeologyColumn(profile.ground(), profile.water(), field);
+    }
+
+    String geologyProbe(int x, int y, int z, int level) {
+        var geometry = geologyColumn(x, z);
+        var profile = summits == null ? null : summits.sample(x, z);
+        String selection = flankGeology == null ? "no flank profile in this generation" : flankGeology.describe(x, y, z, profile);
+        if (geometry.field() == null) selection += " | no altered intervals at X/Z";
+        else selection += " | altered bounds Y=" + geometry.field().low + ".." + geometry.field().high;
+        int cy = (y >> 4) << 4;
+        var c = column(x >> 4, z >> 4);
+        boolean flank = cy >= FLOOR && cy <= CEILING && hasFlank(c, cy);
+        var kind = classify(c, cy, flank);
+        int step = 1 << level, size = 16 * step;
+        var far = new FarColumn();
+        farColumnCompact(level, Math.floorDiv(x, size), Math.floorDiv(z, size), far);
+        int row = Math.floorDiv(y, step) - far.bottom * 16;
+        String farState = row < 0 || row >= far.packet.height() ? "outside packet"
+                : far.packet.block(Math.floorDiv(x, step) & 15, row, Math.floorDiv(z, step) & 15).toString();
+        return selection + " | inherited Y=" + geometry.ground() + " final surface Y=" + surfaceY(x, z)
+                + " | rock at Y=" + y + " " + (y <= geometry.ground()) + " -> " + geometry.solid(y)
+                + " | cube=" + kind + " (flank=" + flank + ", content max=" + c.contentMax()
+                + ", lowest ground=" + c.min() + ", cliff min=" + c.cliffMin()
+                + ", other cuts=" + c.cutMin() + ".." + c.cutMax() + ") | LOD " + step + " " + farState;
+    }
+
+    private CubeKind classify(Column c, int y0, boolean flank) {
+        if (y0 + 15 < FLOOR || y0 > CEILING) return CubeKind.OUTSIDE_WORLD;
+        if (y0 > c.contentMax()) return CubeKind.ABOVE_CONTENT;
+        if (y0 > FLOOR && y0 + 15 < Math.min(c.min() - 3, c.cliffMin())
+                && (!macroFlanks || !flank) && (y0 + 15 < c.cutMin() || y0 > c.cutMax()))
+            return CubeKind.BURIED_ROCK;
+        return CubeKind.MIXED;
+    }
+
     @Override public LevelChunkSection generate(int cubeX, int cubeY, int cubeZ) {
+        var out = generateRaw(cubeX, cubeY, cubeZ);
+        if (!weathered || !out.getStates().maybeHas(SurfaceSupport::dependent)) return out;
+        var blocks = new RawCubes();
+        blocks.recent = new CubeKey(cubeX, cubeY, cubeZ);
+        blocks.section = out;
+        blocks.cubes.put(blocks.recent, out);
+        var view = new SurfaceSupport.View(blocks, registries, biome);
+        var pos = new BlockPos.MutableBlockPos();
+        boolean changed = false;
+        for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            var state = out.getBlockState(x, y, z);
+            if (!SurfaceSupport.dependent(state)) continue;
+            pos.set((cubeX << 4) + x, (cubeY << 4) + y, (cubeZ << 4) + z);
+            var supported = SurfaceSupport.validate(state, view, pos);
+            if (state == supported) continue;
+            out.setBlockState(x, y, z, supported, false);
+            changed = true;
+        }
+        if (changed) out.recalcBlockCounts();
+        return out;
+    }
+
+    private LevelChunkSection generateRaw(int cubeX, int cubeY, int cubeZ) {
         int y0 = cubeY << 4;
         if (y0 + 15 < FLOOR || y0 > CEILING) return section(AIR);
         Column c = column(cubeX, cubeZ);
-        if (y0 > c.contentMax()) return section(AIR);
         // Uniform palettes save touching all 4096 blocks in buried or empty cubes.
-        if (y0 > FLOOR && y0 + 15 < Math.min(c.min() - 3, c.cliffMin())
-                && (y0+15 < c.cutMin() || y0 > c.cutMax())) return section(ROCK);
+        boolean flankCube = hasFlank(c, y0);
+        switch (classify(c, y0, flankCube)) {
+            case OUTSIDE_WORLD, ABOVE_CONTENT -> { return section(AIR); }
+            case BURIED_ROCK -> { return section(ROCK); }
+            case MIXED -> { }
+        }
         var out = section(AIR);
         LevelChunkSection donor = c.vanilla()==null || y0+15<1140 ? null
                 : summits.donor(cubeX,cubeY-(VanillaSummits.OFFSET>>4),cubeZ);
@@ -189,7 +359,7 @@ public final class MassifGenerator implements CubeGenerator {
             for (int y = lo; y <= hi; y++) {
                 int depth = top - (y0 + y);
                 BlockState state = y0 + y == FLOOR ? BEDROCK
-                        : face != null && face.contains(y0 + y) ? face.rock(y0 + y)
+                        : face != null && face.contains(y0 + y) ? face.rock((cubeX<<4)+x,y0+y,(cubeZ<<4)+z)
                         : generation>=11 && depth<=2 && !c.grassy()[i] ? exposedRock((cubeX<<4)+x,y0+y,(cubeZ<<4)+z)
                         : c.shore() != null && c.shore()[i] && depth <= 2 ?
                             (c.water()[i] > top || ((x + 2*z + top) & 3) == 0 ? GRAVEL : PEBBLES)
@@ -208,12 +378,13 @@ public final class MassifGenerator implements CubeGenerator {
                     int skin=p.core()?VanillaSummits.SKIN:0;
                     int start=Math.max(0,top-y0-skin), end=Math.min(15,top-y0+VanillaSummits.EXTRA);
                     for(int y=start;y<=end;y++) {
-                        var s=donor.getBlockState(x,y,z);
-                        if (!s.getFluidState().isEmpty() && p.water()<y+y0)
-                            s=y+y0>top ? AIR : ROCK;
-                        if (summits.hydrology!=null && s.is(Blocks.ICE) && Math.abs((long)y+y0-p.water())<=1
-                                && summits.hydrology.fractures((cubeX<<4)+x,(cubeZ<<4)+z)) s=WATER;
-                        out.setBlockState(x,y,z,s,false);
+                        BlockState existing=out.getBlockState(x,y,z);
+                        BlockState source=donor.getBlockState(x,y,z);
+                        BlockState painted=summitBlock(source,p,(cubeX<<4)+x,y0+y,(cubeZ<<4)+z);
+                        if (painted.is(BlockTags.LOGS) && existing.is(BlockTags.SNOW))
+                            out.setBlockState(x,y,z,painted,false);
+                        else
+                            out.setBlockState(x,y,z,painted,false);
                     }
                 } else if (top-y0>=-3 && top-y0<=18) {
                     var topSection=summits.donor(cubeX,p.stock()>>4,cubeZ);
@@ -226,7 +397,12 @@ public final class MassifGenerator implements CubeGenerator {
                 int wx=(cubeX<<4)+x,wz=(cubeZ<<4)+z;
                 if(highland.track(wx,wz,top))out.setBlockState(x,top-y0,z,trailFloor(wx,wz,top),false);
             }
-            if (c.water() != null && c.water()[i] > top && (c.vanilla()==null || generation>=8 && !c.vanilla()[i].onSummit())) {
+            if (generation >= 22 && c.water()[i] > top) {
+                int wx=(cubeX<<4)+x,wz=(cubeZ<<4)+z,water=c.water()[i];
+                BlockState bed=riverBed(wx,wz,water-top);
+                for(int y=Math.max(y0,top-1);y<=Math.min(y0+15,top+VanillaSummits.EXTRA);y++)
+                    out.setBlockState(x,y-y0,z,y<=top?bed:y<=water?WATER:AIR,false);
+            } else if (c.water() != null && c.water()[i] > top && (c.vanilla()==null || generation>=8 && !c.vanilla()[i].onSummit())) {
                 for (int y = Math.max(0, top - y0 + 1); y <= Math.min(15, c.water()[i] - y0); y++)
                     out.setBlockState(x,y,z,WATER,false);
             }
@@ -283,7 +459,31 @@ public final class MassifGenerator implements CubeGenerator {
                 out.setBlockState(i&15,y-y0,i>>4,state,false);
             }
         }
-        if (generation >= 19) applyLandmarks(out, c, y0);
+        if (generation >= 19 && !rockyFlanks) applyLandmarks(out, c, y0);
+        if (flankCube)
+            applyFlanks(out, c, cubeX << 4, y0, cubeZ << 4);
+        for (var piece : c.trees()) {
+            int y = piece.y() - y0;
+            if (y >= 0 && y < 16) {
+                BlockState existing = out.getBlockState(piece.x(), y, piece.z());
+                if (existing.isAir() || piece.state().is(BlockTags.LOGS) && existing.is(BlockTags.SNOW))
+                    out.setBlockState(piece.x(), y, piece.z(), piece.state(), false);
+            }
+        }
+        if (rockyFlanks) applyLandmarks(out, c, y0);
+        if (c.spills() != null) for (int cell = 0; cell < 256; cell++) {
+            var spill = c.spills()[cell];
+            if (spill == null) continue;
+            int x = cell & 15, z = cell >> 4;
+            int trim = spill.falling() || spill.bank() ? spill.high() : Math.max(spill.trim(), spill.high()) + 2;
+            for (int y = Math.max(y0, spill.low()); y <= Math.min(y0 + 15, trim); y++) {
+                var existing = out.getBlockState(x, y - y0, z);
+                if (spill.falling() && !existing.isAir() && !SurfaceSupport.dependent(existing)) continue;
+                var state = spill.falling() ? FALLING : spill.bank() || y == spill.low() ? riverBed(spill.x(), spill.z(), 1)
+                        : y <= spill.high() ? WATER : AIR;
+                out.setBlockState(x, y - y0, z, state, false);
+            }
+        }
         if (donor!=null && generation>=7) {
             // Derive the snowy grass state from the real covering block. In particular
             // vegetation and snow in the next 16-block section must not be discarded.
@@ -295,6 +495,8 @@ public final class MassifGenerator implements CubeGenerator {
                 if(!state.hasProperty(SnowyDirtBlock.SNOWY))continue;
                 BlockState cover;
                 if(y<15) cover=out.getBlockState(x,y+1,z);
+                else if (flankGeology != null && highland.track((cubeX << 4) + x, (cubeZ << 4) + z, c.tops()[cell]))
+                    cover = AIR;
                 else {
                     var alpine=c.alpine()==null?null:c.alpine()[cell];
                     if(alpine!=null){
@@ -318,13 +520,21 @@ public final class MassifGenerator implements CubeGenerator {
             }
         }
         out.recalcBlockCounts();
-        if (donor!=null) {
+        if (donor!=null || generation>=32 && y0<1015 && y0+15>=0) {
             var palette=new PalettedContainer<>(biomeIds,biome,PalettedContainer.Strategy.SECTION_BIOMES);
             for (int qy=0;qy<4;qy++)for(int qz=0;qz<4;qz++)for(int qx=0;qx<4;qx++) {
-                var p=c.vanilla()[(qz*4+2)*16+qx*4+2];
-                if(p.onSummit() && y0+qy*4+2>=p.ground()-VanillaSummits.EXTRA)
+                int cell=(qz*4+2)*16+qx*4+2;
+                var p=c.vanilla()==null?null:c.vanilla()[cell];
+                int wx=(cubeX<<4)+qx*4+2,wz=(cubeZ<<4)+qz*4+2;
+                int wy=y0+qy*4+2;
+                if(donor!=null && p!=null && p.onSummit() && wy>=p.ground()-VanillaSummits.EXTRA)
                     palette.getAndSetUnchecked(qx,qy,qz,generation<9?donor.getNoiseBiome(qx,qy,qz) :
-                            visibleSummitBiome((cubeX<<4)+qx*4+2,y0+qy*4+2,(cubeZ<<4)+qz*4+2));
+                            visibleSummitBiome(wx,wy,wz));
+                else if(generation>=32 && p!=null && !p.onSummit()) {
+                    int surface=c.tops()[cell];
+                    if(wy>=surface-4 && wy<=surface+12 && lowerSurfaceSuitable(wx,wz,surface,p,1))
+                        palette.getAndSetUnchecked(qx,qy,qz,subcloudBiome);
+                }
             }
             return new LevelChunkSection(out.getStates(),palette);
         }
@@ -391,18 +601,26 @@ public final class MassifGenerator implements CubeGenerator {
         VanillaSummits.Profile[] vanilla = summits==null ? null : new VanillaSummits.Profile[256];
         SummitHydrology.Fall[] falls = legacySpillways && summits!=null && summits.hydrology!=null
                 ? new SummitHydrology.Fall[256] : null;
+        var spills = outlets == null ? null : new RiverOutlets.Spill[256];
         int[] water = highland == null ? null : new int[256];
         var plan = landmarks == null ? MassifLandmarks.Plan.EMPTY : landmarks.intersecting(cx << 4, cz << 4, 16);
         @SuppressWarnings("unchecked")
         var landmarksByCell = plan == MassifLandmarks.Plan.EMPTY ? null : (List<HighlandFeatures.Span>[]) new List<?>[256];
+        var flanks = flankPlan(cx << 4, cz << 4, 16);
+        var flankFields = rockyFlanks && flanks != FlankGeology.Plan.EMPTY ? new FlankGeology.Field[256] : null;
+        var flankCubes = macroFlanks ? new BitSet() : null;
+        int flankTop = macroFlanks ? Integer.MIN_VALUE : flanks.high() + FlankFlora.HEIGHT_MARGIN;
         int landmarkTop = Integer.MIN_VALUE;
         AlpineTerrain.Cap[] alpine=generation>=15?new AlpineTerrain.Cap[256]:null;
         List<SurfaceDecor.Piece> highlandPieces = highland == null ? null : new ArrayList<>();
+        List<SurfaceDecor.Piece> treePieces = layeredWalls ? new ArrayList<>() : List.of();
         SummitHydrology.Grotto[] grotto = legacySpillways && generation>=8 ? new SummitHydrology.Grotto[256] : null;
         CavernLinks.Hall[] halls=cavernLinks==null?null:new CavernLinks.Hall[256];
         List<List<CavernTerrain.Cut>> cuts = caves==null ? null : new ArrayList<>(256);
-        int cutMin=Integer.MAX_VALUE,cutMax=Integer.MIN_VALUE;
+        int cutMin = macroFlanks ? Integer.MAX_VALUE : flanks.low();
+        int cutMax = macroFlanks ? Integer.MIN_VALUE : flanks.high() + FlankFlora.HEIGHT_MARGIN;
         int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+        int climbMin = Integer.MAX_VALUE, climbMax = Integer.MIN_VALUE;
         for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
             int i = z * 16 + x, g = (z + 1) * 18 + x + 1;
             top[i] = padded[g];
@@ -418,28 +636,52 @@ public final class MassifGenerator implements CubeGenerator {
                     var profile=summits.sample(wx,wz);
                     vanilla[i]=profile;
                     water[i]=profile.water();
+                    if(generation>=32 && (!profile.onSummit() || profile.ground()<1162))
+                        grass[i]=false;
                     boolean trail=highland.track(wx,wz,profile.ground());
+                    if (trail && flankGeology != null && highland.escarpments.climbFace(wx, wz, top[i])) {
+                        climbMin = Math.min(climbMin, top[i] + 1);
+                        climbMax = Math.max(climbMax, top[i] + EscarpmentPaths.CLIMB_HEIGHT);
+                    }
                     if (stony != null && !trail && profile.water() <= top[i])
                         stony[i] = exposedSoil(padded, flooded, g, 1);
                     if(falls!=null&&!trail) falls[i]=summits.hydrology.at(wx,wz,profile.ground());
+                    if (spills != null && !trail) {
+                        var spill = outlets.at(wx, wz, profile);
+                        if (spill != null) {
+                            spills[i] = spill;
+                            cutMin = Math.min(cutMin, spill.low());
+                            cutMax = Math.max(cutMax, Math.max(spill.high(), spill.trim()) + 2);
+                        }
+                    }
                     if(alpine!=null && !trail && profile.water()<=top[i] && highland.alpine.contains(wx,wz,top[i])){
                         int grade=grade(padded,g,1);
                         var cap=highland.alpine.cap(wx,wz,top[i],grade);
                         alpine[i]=cap;
                         if(cap.snow()==null && cap.top()==GRASS){
-                            long rng=highland.hash(wx,wz,0x7622ABL);
-                            int pick=(int)(rng&63);
-                            BlockState plant=pick<10?Blocks.SHORT_GRASS.defaultBlockState()
-                                    :pick<14?Blocks.FERN.defaultBlockState()
-                                    :pick==14?Blocks.AZURE_BLUET.defaultBlockState()
-                                    :pick==15?Blocks.MOSS_CARPET.defaultBlockState():null;
+                            BlockState plant = alpinePlant(wx, wz);
                             if(plant!=null)highlandPieces.add(new SurfaceDecor.Piece(x,top[i]+1,z,plant));
                         }
                     }
-                    if(woodland!=null&&!trail&&profile.water()<=profile.ground()){
-                        for(var span:woodland.spans(wx,wz,profile.ground()))for(int y=span.low();y<=span.high();y++)
-                            highlandPieces.add(new SurfaceDecor.Piece(x,y,z,span.state()));
-                        for(var span:rockSpans(wx,wz,profile.ground(),1))for(int y=span.low();y<=span.high();y++)
+                    if (flankFields != null) {
+                        var field = flankGeology.field(flanks, wx, wz, profile);
+                        flankFields[i] = field;
+                        if (field != null && macroFlanks) {
+                            int last = field.high + flankMargin();
+                            if (independent) field.markCubes(flankCubes, FLOOR, flankMargin());
+                            else flankCubes.set((field.low - 1 - FLOOR) >> 4, ((last - FLOOR) >> 4) + 1);
+                            flankTop = Math.max(flankTop, last);
+                        }
+                    }
+                    if (woodland != null && !trail && profile.water() <= profile.ground()) {
+                        boolean exposed = !(rockyFlanks ? flankFields != null && changesCrown(flankFields[i], top[i])
+                                : changesCrown(flanks, wx, wz, profile));
+                        if (layeredWalls || exposed) {
+                            var trees = layeredWalls ? treePieces : highlandPieces;
+                            for(var span:woodland.spans(wx,wz,profile.ground()))for(int y=span.low();y<=span.high();y++)
+                                trees.add(new SurfaceDecor.Piece(x,y,z,span.state()));
+                        }
+                        if (exposed) for(var span:rockSpans(wx,wz,profile.ground(),1))for(int y=span.low();y<=span.high();y++)
                             highlandPieces.add(new SurfaceDecor.Piece(x,y,z,span.state()));
                     }
                     if (landmarksByCell != null && (generation >= 19 || !trail && profile.water() <= top[i])) {
@@ -479,14 +721,26 @@ public final class MassifGenerator implements CubeGenerator {
                     for (int y=span.low();y<=span.high();y++)
                         highlandPieces.add(new SurfaceDecor.Piece(x,y,z,span.state()));
                 }
+                if(generation>=32 && vanilla!=null && !vanilla[i].onSummit()
+                        && (flankFields==null || flankFields[i]==null)
+                        && !shore[i] && !highland.track(wx,wz,top[i])
+                        && (spills==null || spills[i]==null) && (falls==null || falls[i]==null)
+                        && (grotto==null || grotto[i]==null) && (halls==null || halls[i]==null)
+                        && (landmarksByCell==null || landmarksByCell[i]==null)
+                        && (cuts==null || cuts.get(i).stream().noneMatch(cut ->
+                                cut.openLow()<=top[i] && cut.openHigh()>=top[i]))) {
+                    for(var span:lowerSurfaceSpans(wx,wz,top[i],vanilla[i],1))
+                        highlandPieces.add(new SurfaceDecor.Piece(x,span.low(),z,span.state()));
+                }
             }
             min = Math.min(min, top[i]);
             max = Math.max(max, top[i]);
         }
         List<SurfaceDecor.Piece> pieces = decor == null ? List.of() : decor.column(cx,cz,top,grass,max);
-        int contentMax = Math.max(max, landmarkTop);
+        int contentMax = Math.max(Math.max(max, landmarkTop), Math.max(climbMax, flankTop));
         if (water != null) for (int y : water) contentMax = Math.max(contentMax,y);
         if (falls != null) for (var fall:falls) if(fall!=null) contentMax=Math.max(contentMax,fall.high());
+        if (spills != null) for (var spill : spills) if (spill != null) contentMax = Math.max(contentMax, spill.high());
         if (vanilla != null) for (var p:vanilla)
             if(p.core() || generation>=7 && p.onSummit()) contentMax=Math.max(contentMax,Math.min(CEILING,p.ground()+VanillaSummits.EXTRA));
         if (highlandPieces != null && !highlandPieces.isEmpty()) {
@@ -497,7 +751,9 @@ public final class MassifGenerator implements CubeGenerator {
         }
         if(halls!=null)for(var hall:halls)if(hall!=null)contentMax=Math.max(contentMax,hall.floor());
         for (var piece : pieces) contentMax = Math.max(contentMax, piece.y());
-        var made = new Column(key, top, grass, shore, water, min, contentMax, pieces, cuts, cutMin, cutMax,vanilla,falls,grotto,halls,alpine,landmarksByCell,cliffs,cliffMin,stony);
+        for (var piece : treePieces) contentMax = Math.max(contentMax, piece.y());
+        var made = new Column(key, top, grass, shore, water, min, contentMax, pieces, treePieces, cuts, cutMin, cutMax,vanilla,falls,spills,
+                grotto,halls,alpine,landmarksByCell,cliffs,cliffMin,stony,flanks,flankFields,flankCubes,climbMin,climbMax);
         columns.set(slot, made);
         return made;
     }
@@ -529,6 +785,56 @@ public final class MassifGenerator implements CubeGenerator {
         return slope <= 7 * v;
     }
 
+    private boolean lowerSurfaceSuitable(int x,int z,int surface,VanillaSummits.Profile profile,int scale) {
+        if(generation<32 || surface<0 || surface>=1015 || profile.onSummit()
+                || profile.ground()>=1080 || profile.water()>profile.ground()
+                || profile.water()>surface
+                || Math.abs((long)surface-profile.ground())>2) return false;
+        int near=6*scale, far=18*scale;
+        return levelWithin(x,z,profile.ground(),near,4*scale)
+                && levelWithin(x,z,profile.ground(),far,10*scale);
+    }
+
+    private boolean levelWithin(int x,int z,int center,int distance,int limit) {
+        return Math.abs((long)summits.height(x-distance,z)-center)<=limit
+                && Math.abs((long)summits.height(x+distance,z)-center)<=limit
+                && Math.abs((long)summits.height(x,z-distance)-center)<=limit
+                && Math.abs((long)summits.height(x,z+distance)-center)<=limit;
+    }
+
+    private List<HighlandFeatures.Span> lowerSurfaceSpans(int x,int z,int surface,
+                                                           VanillaSummits.Profile profile,int scale) {
+        if(scale>16 || surface<0 || surface>=1015 || profile.onSummit()
+                || profile.ground()>=1080 || profile.water()>profile.ground()
+                || profile.water()>surface
+                || Math.abs((long)surface-profile.ground())>2) return List.of();
+        double patch=.68*highland.noise(x,z,84,0x4C4F574552L)
+                +.32*highland.noise(x,z,27,0x5041544348L);
+        if(patch<-.16 || !lowerSurfaceSuitable(x,z,surface,profile,scale)) return List.of();
+        double wetness=.5+.5*highland.noise(x,z,61,0x574554L);
+        BlockState cover=wetness>.38?MOSS:patch>.32?Blocks.ROOTED_DIRT.defaultBlockState()
+                :Blocks.COARSE_DIRT.defaultBlockState();
+        List<HighlandFeatures.Span> spans=new ArrayList<>(2);
+        spans.add(new HighlandFeatures.Span(surface,surface,cover));
+        if(scale>2) return spans;
+        long bits=highland.hash(x,z,0x45434F4C4F4759L ^ surface*0x9E3779B97F4A7C15L);
+        if((bits&15)>=4) return spans;
+        BlockState plant;
+        int choice=(int)(bits>>>9&7);
+        if(wetness>.48 && surface<760 && choice<2)
+            plant=(choice==0?Blocks.BROWN_MUSHROOM:Blocks.RED_MUSHROOM).defaultBlockState();
+        else if(wetness>.35 && choice<5)
+            plant=Blocks.FERN.defaultBlockState();
+        else if(wetness>.42 && choice==5)
+            plant=Blocks.AZALEA.defaultBlockState();
+        else if(choice==6)
+            plant=Blocks.MOSS_CARPET.defaultBlockState();
+        else
+            plant=Blocks.SHORT_GRASS.defaultBlockState();
+        spans.add(new HighlandFeatures.Span(surface+1,surface+1,plant));
+        return spans;
+    }
+
     private static boolean exposedSoil(int[] heights, int[] flooded, int i, int scale) {
         return heights[i] >= 0 && StonyCliffs.exposed(0, 0, heights[i], scale,
                 (x, z) -> flooded[i + (x + 18 * z) / scale], (x, z) -> heights[i + (x + 18 * z) / scale]);
@@ -547,6 +853,10 @@ public final class MassifGenerator implements CubeGenerator {
         VanillaSummits.Profile[] vanilla = summits==null ? null : new VanillaSummits.Profile[256];
         SummitHydrology.Fall[] falls = legacySpillways && summits!=null && summits.hydrology!=null && v<=32
                 ? new SummitHydrology.Fall[256] : null;
+        var spills = outlets == null || v > 4 ? null : new RiverOutlets.Spill[256];
+        @SuppressWarnings("unchecked")
+        var lowerSurfaces = generation>=32 && v<=16
+                ? (List<HighlandFeatures.Span>[])new List<?>[256] : null;
         boolean someSummit=false;
         AlpineTerrain.Cap[] alpine=generation>=15?new AlpineTerrain.Cap[256]:null;
         CavernLinks.Hall[] farHalls=cavernLinks==null||v>8?null:new CavernLinks.Hall[256];
@@ -556,15 +866,26 @@ public final class MassifGenerator implements CubeGenerator {
                 : landmarks.intersecting(columnX * sectionWidth, columnZ * sectionWidth, sectionWidth);
         @SuppressWarnings("unchecked")
         var landmarkSpans = plan == MassifLandmarks.Plan.EMPTY ? null : (List<HighlandFeatures.Span>[]) new List<?>[256];
+        boolean coarseFlanks = macroFlanks && v >= 4;
+        int x0 = columnX * sectionWidth, z0 = columnZ * sectionWidth;
+        var flanks = coarseFlanks ? flankGeology.plan(x0, z0, x0 + sectionWidth - 1, z0 + sectionWidth - 1, v)
+                : rockyFlanks && v > RockyFlanks.MAX_LOD_STEP ? FlankGeology.Plan.EMPTY
+                : flankPlan(x0, z0, sectionWidth);
+        var lodFlanks = coarseFlanks && flanks != FlankGeology.Plan.EMPTY ? new LodFlank[256] : null;
+        var flankSamples = coarseFlanks || flankGeology == null || flanks == FlankGeology.Plan.EMPTY && v > 2
+                ? null : new FlankSamples(flanks, v <= 2);
+        var flankFields = flankSamples == null ? null : new FlankFlora.Sample[256];
         List<List<CavernTerrain.Cut>> farCuts = caves==null || v>64 ? null : new ArrayList<>(256);
         int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
         for (int z = 1; z <= 16; z++) for (int x = 1; x <= 16; x++) {
             int h = samples[z * 18 + x];
             lo = Math.min(lo,h); hi = Math.max(hi,h);
             int wx=(columnX*16+x-1)*v+(v>>1), wz=(columnZ*16+z-1)*v+(v>>1);
+            int cell=(z-1)*16+x-1;
+            var hall = farHalls == null || h < 250 ? null : cavernLinks.column(wx, wz);
+            var bands = farCuts == null ? List.<CavernTerrain.Cut>of() : caves.column(wx, wz, h);
             if(vanilla!=null) {
                 var p=summits.sample(wx,wz);
-                int cell=(z-1)*16+x-1;
                 vanilla[cell]=p;
                 boolean trail=highland.track(wx,wz,h);
                 if(alpine!=null&&!trail && p.water()<=h && highland.alpine.contains(wx,wz,h))
@@ -572,9 +893,31 @@ public final class MassifGenerator implements CubeGenerator {
                 someSummit |= p.onSummit() && (alpine==null||alpine[cell]==null);
                 if(p.core() || generation>=7 && p.onSummit()) hi=Math.max(hi,Math.min(CEILING,p.ground()+VanillaSummits.EXTRA));
                 hi=Math.max(hi,p.water());
-                if(geology!=null&&!trail&&p.water()<=h){
-                    var trees=woodland.lodSpans(wx,wz,h,v);
-                    var rocks=rockSpans(wx,wz,h,v);
+                var flank = flankSamples == null ? null : flankSamples.add(wx, wz, p, bands, hall);
+                if (lodFlanks != null) {
+                    var lod = lodFlank(flanks, wx, wz, p, bands, hall, v);
+                    lodFlanks[cell] = lod;
+                    if (lod != null) {
+                        hi = Math.max(hi, lod.surface());
+                        for (var span : lod.spans()) lo = Math.min(lo, span.low());
+                    }
+                }
+                if (flank != null) {
+                    flankFields[cell] = flank;
+                    if (flank.field() != null) {
+                        lo = Math.min(lo, flank.field().low - 1);
+                        hi = Math.max(hi, flank.field().high + (v <= 4 ? farFlankMargin() : 0));
+                    }
+                    if (!rockyFlanks && flank.climb()) hi = Math.max(hi, h + EscarpmentPaths.CLIMB_HEIGHT);
+                }
+                if (geology != null && !trail && p.water() <= h) {
+                    boolean intactSurface = (flank == null || !changesCrown(flank.field(), h))
+                            && (lodFlanks == null || lodFlanks[cell] == null || lodFlanks[cell].surface() == h);
+                    int treeSurface = layeredWalls && lodFlanks != null && lodFlanks[cell] != null
+                            ? lodFlanks[cell].surface() : h;
+                    var trees = layeredWalls || intactSurface ? woodland.lodSpans(wx, wz, treeSurface, v)
+                            : List.<HighlandFeatures.Span>of();
+                    var rocks = intactSurface ? rockSpans(wx, wz, h, v) : List.<HighlandFeatures.Span>of();
                     if(!trees.isEmpty()||!rocks.isEmpty())geology[cell]=new FarOverlay(trees,rocks);
                     for(var span:trees)hi=Math.max(hi,span.high());
                     for(var span:rocks)hi=Math.max(hi,span.high());
@@ -589,14 +932,31 @@ public final class MassifGenerator implements CubeGenerator {
                     falls[(z-1)*16+x-1]=fall;
                     if(fall!=null)hi=Math.max(hi,fall.high());
                 }
+                if (spills != null && !trail) {
+                    var spill = outlets.at(wx, wz, p);
+                    if (spill != null) {
+                        spills[cell] = spill;
+                        lo = Math.min(lo, spill.low() - 1);
+                        hi = Math.max(hi, spill.high());
+                    }
+                }
+                if(lowerSurfaces!=null && !trail && p.water()<=p.ground()
+                        && (flank==null || flank.field()==null) && hall==null
+                        && bands.stream().noneMatch(cut -> cut.openLow()<=h && cut.openHigh()>=h)
+                        && (landmarkSpans==null || landmarkSpans[cell]==null)
+                        && (falls==null || falls[cell]==null) && (spills==null || spills[cell]==null)) {
+                    var lower=lowerSurfaceSpans(wx,wz,h,p,v);
+                    if(!lower.isEmpty()) {
+                        lowerSurfaces[cell]=lower;
+                        for(var span:lower)hi=Math.max(hi,span.high());
+                    }
+                }
             }
-            if(farHalls!=null&&h>=250){
-                var hall=cavernLinks.column(wx,wz);
-                farHalls[(z-1)*16+x-1]=hall;
-                if(hall!=null){lo=Math.min(lo,hall.floor()-2);hi=Math.max(hi,hall.floor());}
+            if(hall!=null){
+                farHalls[cell]=hall;
+                lo=Math.min(lo,hall.floor()-2);hi=Math.max(hi,hall.floor());
             }
             if (farCuts!=null) {
-                var bands=caves.column(wx,wz,h);
                 farCuts.add(bands);
                 for (var cut:bands) if (cut.open()) lo=Math.min(lo,cut.low()-3*v);
             }
@@ -614,7 +974,9 @@ public final class MassifGenerator implements CubeGenerator {
         int base = bottom * sectionWidth, rows = (top - bottom + 1) * 16;
         out.bottom = bottom;
         out.sections.clear();
-        FarColumn source=someSummit ? summits.far(level,columnX,columnZ) : null;
+        boolean exactSummits = layeredWalls && v == 1 && someSummit;
+        FarColumn source=someSummit && !exactSummits ? summits.far(level,columnX,columnZ) : null;
+        var donorSlices = exactSummits ? new LevelChunkSection[top - bottom + 1] : null;
 
         // Native Chunks3 run representation: stone, optional grass cap, then air.
         List<List<FarSurfacePacket.Run>> columns = new ArrayList<>(256);
@@ -625,7 +987,10 @@ public final class MassifGenerator implements CubeGenerator {
             FarDecor detail=exposed==null?null:exposed[cell];
             int waterEnd = detail==null || detail.profile().water()<=h ? 0
                     : Math.clamp(Math.floorDiv(detail.profile().water()-base,v)+1,0,rows);
-            boolean capped = solid > 0 && grass(samples, i, v) && (detail==null || !detail.profile().shore());
+            boolean upperGrass = grass(samples, i, v);
+            if(generation>=32)
+                upperGrass &= vanilla[cell].onSummit() && vanilla[cell].ground()>=1162;
+            boolean capped = solid > 0 && upperGrass && (detail==null || !detail.profile().shore());
             boolean shored = detail!=null && detail.profile().shore() && solid>0;
             int stoneEnd = (capped||shored) ? Math.max(0,solid - 1) : solid;
             List<FarSurfacePacket.Run> runs = new ArrayList<>(3);
@@ -659,8 +1024,8 @@ public final class MassifGenerator implements CubeGenerator {
                     int to = Math.clamp(Math.floorDiv(face.top() - base, v) + 1, from, solid);
                     while (from < to) {
                         int height = base + from * v;
-                        int next = Math.min(to, Math.floorDiv(face.nextBand(height) - base + v - 1, v));
-                        BlockState rock = face.rock(height);
+                        int next = Math.min(to, Math.floorDiv(face.nextBand(wx, height, wz) - base + v - 1, v));
+                        BlockState rock = face.rock(wx,height,wz);
                         if (rock != ROCK) runs = overlay(runs, from, next, rock);
                         from = next;
                     }
@@ -668,7 +1033,7 @@ public final class MassifGenerator implements CubeGenerator {
             }
             if (farCuts!=null) for (var cut : farCuts.get(cell)) {
                 if (generation >= 18 && v == 1) {
-                    runs = farCavern(runs, cut, base, rows, h);
+                    if (!layeredWalls) runs = farCavern(runs, cut, base, rows, h);
                     continue;
                 }
                 if (!cut.open()) continue;
@@ -687,8 +1052,12 @@ public final class MassifGenerator implements CubeGenerator {
                 if(to>solid)runs=overlay(runs,solid,to,WATER);
             }
             var alpineCap=alpine==null?null:alpine[cell];
+            if (exactSummits && alpineCap == null && vanilla[cell].onSummit())
+                runs = farSummitSlice(runs, donorSlices, vanilla[cell], wx, wz, base, rows);
             if(source!=null && alpineCap==null && vanilla[cell].onSummit()) {
                 var p=vanilla[cell];
+                boolean inheritedCanopy = !weathered || v < 8 || lodFlanks == null || lodFlanks[cell] == null
+                        || lodFlanks[cell].surface() == h;
                 int shift=Math.floorDiv(VanillaSummits.OFFSET-base+(v>>1),v)+source.bottom*16;
                 if(p.core() || generation>=7) {
                     int first=Math.max(0,solid-(p.core()?Math.max(1,(VanillaSummits.SKIN+v-1)/v):1));
@@ -698,11 +1067,17 @@ public final class MassifGenerator implements CubeGenerator {
                             int a=Math.max(first,Math.min(rows,old+shift));
                             int b=Math.max(0,Math.min(rows,source.packet.runEnd(n)+shift));
                             BlockState state=source.packet.runState(n);
+                            if (!inheritedCanopy && (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)
+                                    || state.is(Blocks.SNOW_BLOCK))) state = b <= solid ? ROCK : AIR;
                             if (summits.hydrology!=null && state.is(Blocks.ICE) && p.water()!=Integer.MIN_VALUE
                                     && summits.hydrology.fractures((columnX*16+x)*v+(v>>1),(columnZ*16+z)*v+(v>>1))) state=WATER;
                             if(!state.getFluidState().isEmpty() && p.water()==Integer.MIN_VALUE)
                                 state=b<=solid ? ROCK : AIR;
-                            if(a<b) runs=overlay(runs,a,b,state);
+                            if(a<b) {
+                                if(state.is(BlockTags.LOGS))
+                                    runs=overlayMatching(runs,a,b,state,s -> s.isAir() || s.is(BlockTags.SNOW));
+                                else runs=overlay(runs,a,b,state);
+                            }
                             old=source.packet.runEnd(n);
                         }
                     } else {
@@ -715,7 +1090,9 @@ public final class MassifGenerator implements CubeGenerator {
                                     && summits.hydrology.fractures((columnX*16+x)*v+(v>>1),(columnZ*16+z)*v+(v>>1))) state=WATER;
                             if(!state.getFluidState().isEmpty() && p.water()==Integer.MIN_VALUE)
                                 state=a<solid?ROCK:AIR;
-                            runs=overlay(runs,a,a+1,state);
+                            if(state.is(BlockTags.LOGS))
+                                runs=overlayMatching(runs,a,a+1,state,s -> s.isAir() || s.is(BlockTags.SNOW));
+                            else runs=overlay(runs,a,a+1,state);
                         }
                     }
                 } else if (solid>0 && source.packet!=null) {
@@ -725,6 +1102,17 @@ public final class MassifGenerator implements CubeGenerator {
                         if(!cap.isAir() && cap.getFluidState().isEmpty()) runs=overlay(runs,solid-1,solid,cap);
                     }
                 }
+            }
+            if (generation >= 22 && vanilla[cell].water() > h) {
+                int water=vanilla[cell].water();
+                int bed=Math.floorDiv(h-base,v);
+                int waterRow=Math.clamp(Math.floorDiv(water-base,v)+1,0,rows);
+                if(bed>=0 && bed<rows)
+                    runs=overlay(runs,Math.max(0,bed-(v==1?1:0)),bed+1,riverBed(wx,wz,water-h));
+                if(solid<waterRow)runs=overlay(runs,solid,waterRow,WATER);
+                else if(v<=8 && waterRow>0)runs=overlay(runs,waterRow-1,waterRow,WATER);
+                int above=Math.clamp(Math.floorDiv(h+VanillaSummits.EXTRA-base,v)+1,waterRow,rows);
+                if(waterRow<above)runs=overlay(runs,waterRow,above,AIR);
             }
             if(generation>=11&&solid>0){
                 if(highland.track(wx,wz,h)){
@@ -736,20 +1124,33 @@ public final class MassifGenerator implements CubeGenerator {
                     runs=overlay(runs,solid-1,solid,alpineCap.top());
                     if(alpineCap.snow()!=null){
                         int snowAt=Math.floorDiv(h+1-base,v);
-                        if(snowAt>=0&&snowAt<rows)runs=overlay(runs,snowAt,snowAt+1,v==1?alpineCap.snow():Blocks.SNOW_BLOCK.defaultBlockState());
+                        if(snowAt>=0&&snowAt<rows && (!weathered || v==1 || snowAt < solid))
+                            runs=overlay(runs,snowAt,snowAt+1,v==1?alpineCap.snow():Blocks.SNOW_BLOCK.defaultBlockState());
+                    } else if (independent && v == 1 && alpineCap.top() == GRASS && solid < rows) {
+                        var plant = alpinePlant(wx, wz);
+                        if (plant != null) runs = overlay(runs, solid, solid + 1, plant);
                     }
                 }
-                else if(!capped&&v<=8)runs=overlay(runs,solid-1,solid,exposedRock(wx,h,wz));
+                else if(!capped&&v<=8 && (generation<22||vanilla[cell].water()<=h))
+                    runs=overlay(runs,solid-1,solid,exposedRock(wx,h,wz));
             }
             if(geology!=null&&geology[cell]!=null){
                 var local=geology[cell];
-                runs=overlaySpans(runs,local.trees(),base,rows,v);
+                if (!layeredWalls) for(var tree:local.trees()) {
+                    int from=Math.clamp(Math.floorDiv(tree.low()-base,v),0,rows);
+                    int to=Math.clamp(Math.floorDiv(tree.high()-base,v)+1,from,rows);
+                    if(tree.state().is(BlockTags.LOGS))
+                        runs=overlayMatching(runs,from,to,tree.state(),s -> s.isAir() || s.is(BlockTags.SNOW));
+                    else runs=overlay(runs,from,to,tree.state());
+                }
                 runs=overlaySpans(runs,local.rocks(),base,rows,v);
             }
             if (stonyCliffs && solid > 0 && vanilla[cell].water() <= h && !highland.track(wx, wz, h)
                     && exposedSoil(samples, flooded, i, v))
                 runs = farStonyCliffs(runs, h, base, v, rows);
-            if (landmarkSpans != null && landmarkSpans[cell] != null)
+            if (layeredWalls && v == 1)
+                for (var cut : farCuts.get(cell)) runs = farCavern(runs, cut, base, rows, h);
+            if (!rockyFlanks && landmarkSpans != null && landmarkSpans[cell] != null)
                 runs = overlaySpans(runs, landmarkSpans[cell], base, rows, v);
             if(falls!=null && falls[cell]!=null) {
                 var fall=falls[cell];
@@ -774,22 +1175,179 @@ public final class MassifGenerator implements CubeGenerator {
                 int start=Math.clamp(floor+1,0,rows),end=Math.clamp(Math.max(floor+1,roof)+1,start,rows);
                 if(end>start)runs=overlay(runs,start,end,AIR);
             }
+            int surface = h;
+            if (lodFlanks != null && lodFlanks[cell] != null) {
+                var lod = lodFlanks[cell];
+                runs = overlaySpans(runs, lod.spans(), base, rows, v);
+                surface = lod.surface();
+            }
+            if (flankFields != null) {
+                var site = flankFields[cell];
+                var field = site.field();
+                int first = macroFlanks ? field == null ? Integer.MAX_VALUE : field.low - 1
+                        : flanks == FlankGeology.Plan.EMPTY ? Integer.MAX_VALUE : flanks.low() - 1;
+                int last = (macroFlanks ? field == null ? Integer.MIN_VALUE : field.high : flanks.high())
+                        + farFlankMargin();
+                if (!rockyFlanks && site.climb()) {
+                    first = Math.min(first, h + 1);
+                    last = Math.max(last, h + EscarpmentPaths.CLIMB_HEIGHT);
+                }
+                // Use the cube's density at world Y samples, including both sides of any overhang.
+                for (var span : flankSpans(flankSamples, site, wx, wz, Math.max(base, first),
+                        Math.min(base + rows * v - 1, last), v)) {
+                    int from = Math.clamp(Math.floorDiv(span.low() - base + v - 1, v), 0, rows);
+                    int to = Math.clamp(Math.floorDiv(span.high() - base, v) + 1, 0, rows);
+                    if (from < to) runs = macroFlanks && v == 1
+                            ? overlayFlank(runs, from, to, span.state()) : overlay(runs, from, to, span.state());
+                }
+                if (v > 1 && field != null) surface = field.surface(h, v);
+            }
+            if (layeredWalls && geology != null && geology[cell] != null) {
+                for (var tree : geology[cell].trees()) {
+                    int from = Math.clamp(Math.floorDiv(tree.low() - base, v), 0, rows);
+                    int to = Math.clamp(Math.floorDiv(tree.high() - base, v) + 1, from, rows);
+                    if(tree.state().is(BlockTags.LOGS))
+                        runs = overlayMatching(runs, from, to, tree.state(),
+                                state -> state.isAir() || state.is(BlockTags.SNOW));
+                    else runs = overlayMatching(runs, from, to, tree.state(), BlockState::isAir);
+                }
+            }
+            if (rockyFlanks && landmarkSpans != null && landmarkSpans[cell] != null)
+                runs = overlaySpans(runs, landmarkSpans[cell], base, rows, v);
+            if (spills != null && spills[cell] != null) {
+                var spill = spills[cell];
+                int first = Math.clamp(Math.floorDiv(spill.low() - base, v), 0, rows);
+                int end = Math.clamp(Math.floorDiv(spill.high() - base, v) + 1, first, rows);
+                if (spill.falling()) runs = overlayMatching(runs, first, end, FALLING,
+                        state -> state.isAir() || SurfaceSupport.dependent(state));
+                else if (spill.bank()) runs = overlay(runs, first, end, riverBed(wx, wz, 1));
+                else {
+                    int bed = v == 1 ? Math.min(first + 1, end) : first;
+                    runs = overlay(runs, first, bed, riverBed(wx, wz, 1));
+                    runs = overlay(runs, bed, end, WATER);
+                    int trim = Math.clamp(Math.floorDiv(Math.max(spill.high(), spill.trim()) + 2 - base, v) + 1, end, rows);
+                    runs = overlay(runs, end, trim, AIR);
+                }
+            }
+            if(lowerSurfaces!=null && lowerSurfaces[cell]!=null)
+                runs=overlaySpans(runs,lowerSurfaces[cell],base,rows,v);
             columns.add(runs);
-            out.drops[cell] = (short) (solid > 0
-                    ? Math.min(65535, (base + solid * v - (h + 1)) * Far.DROP_UNIT) : 0);
+            int surfaceRow = Math.floorDiv(surface - base, v);
+            out.drops[cell] = (short) (surfaceRow >= 0 && surfaceRow < rows
+                    ? Math.min(65535, (base + (surfaceRow + 1) * v - (surface + 1)) * Far.DROP_UNIT) : 0);
         }
         var renderBiomes=farBiomes;
-        if(source!=null) {
+        if(source!=null || exactSummits || generation>=32) {
             renderBiomes=new ArrayList<>(farBiomes);
             for(int qz=0;qz<4;qz++)for(int qx=0;qx<4;qx++) {
                 int x=qx*4+2,z=qz*4+2;
-                if(!vanilla[z*16+x].onSummit())continue;
                 int wx=(columnX*16+x)*v+(v>>1),wz=(columnZ*16+z)*v+(v>>1);
-                var b=(generation>=9 || source.packet==null)?visibleSummitBiome(wx,vanilla[z*16+x].ground(),wz):source.packet.biome(x,z);
-                renderBiomes.set(qz*4+qx,b);
+                var p=vanilla[z*16+x];
+                if(p.onSummit()) {
+                    var b=(generation>=9 || source == null || source.packet==null)
+                            ?visibleSummitBiome(wx,p.ground(),wz):source.packet.biome(x,z);
+                    renderBiomes.set(qz*4+qx,b);
+                } else if(generation>=32) {
+                    int surface=samples[(z+1)*18+x+1];
+                    if(lowerSurfaceSuitable(wx,wz,surface,p,v))
+                        renderBiomes.set(qz*4+qx,subcloudBiome);
+                }
             }
         }
+        if (weathered) validateFarCover(columns, v, x0, base, z0, rows);
+        for (int cell = 0; cell < columns.size(); cell++)
+            columns.set(cell, canonicalFarRuns(columns.get(cell), rows));
         out.packet = new FarSurfacePacket(level, bottom, rows, out.drops, biome, renderBiomes, columns);
+    }
+
+    private static List<FarSurfacePacket.Run> canonicalFarRuns(List<FarSurfacePacket.Run> runs, int rows) {
+        if (rows <= 0) throw new IllegalArgumentException("Far column must have at least one row");
+        if (runs.isEmpty()) return List.of(new FarSurfacePacket.Run(rows, AIR));
+        List<FarSurfacePacket.Run> clean = new ArrayList<>(runs.size());
+        int start = 0;
+        for (var run : runs) {
+            int end = Math.min(run.end(), rows);
+            if (end <= start) continue;
+            BlockState state = java.util.Objects.requireNonNull(run.state(), "Far column run state");
+            int id = Block.getId(state);
+            if (!clean.isEmpty() && Block.getId(clean.getLast().state()) == id) {
+                clean.set(clean.size() - 1, new FarSurfacePacket.Run(end, state));
+            } else {
+                clean.add(new FarSurfacePacket.Run(end, state));
+            }
+            start = end;
+            if (start == rows) break;
+        }
+        if (start < rows) {
+            if (!clean.isEmpty() && Block.getId(clean.getLast().state()) == Block.getId(AIR))
+                clean.set(clean.size() - 1, new FarSurfacePacket.Run(rows, AIR));
+            else
+                clean.add(new FarSurfacePacket.Run(rows, AIR));
+        }
+        return clean;
+    }
+
+    private void validateFarCover(List<List<FarSurfacePacket.Run>> columns, int step, int x0, int base, int z0, int rows) {
+        var raw = new RawCubes();
+        var view = new SurfaceSupport.View((x, y, z) -> {
+            int lx = x - x0, lz = z - z0, row = y - base;
+            return lx >= 0 && lx < 16 && lz >= 0 && lz < 16 && row >= 0 && row < rows
+                    ? farState(columns.get(lz * 16 + lx), row) : raw.get(x, y, z);
+        }, registries, biome);
+        for (int cell = 0; cell < 256; cell++) {
+            var runs = columns.get(cell);
+            if (runs.stream().noneMatch(run -> SurfaceSupport.dependent(run.state()))) continue;
+            List<FarSurfacePacket.Run> cleaned = new ArrayList<>(runs.size());
+            int x = x0 + (cell & 15), z = z0 + (cell >> 4);
+            int start = 0;
+            for (var run : runs) {
+                var state = run.state();
+                if (!SurfaceSupport.dependent(state)) append(cleaned, run.end(), state);
+                else if (step > 1) append(cleaned, run.end(), SurfaceSupport.replacement(state));
+                else for (int row = start; row < run.end(); row++) {
+                    var pos = new BlockPos(x, base + row, z);
+                    append(cleaned, row + 1, SurfaceSupport.validate(state, view, pos));
+                }
+                start = run.end();
+            }
+            columns.set(cell, cleaned);
+        }
+    }
+
+    private static BlockState farState(List<FarSurfacePacket.Run> runs, int row) {
+        int lo = 0, hi = runs.size() - 1;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (row < runs.get(mid).end()) hi = mid;
+            else lo = mid + 1;
+        }
+        return runs.get(lo).state();
+    }
+
+    private int flankMargin() {
+        return weathered ? FlankFlora.WEATHERED_CLIMB_LIMIT
+                : independent ? FlankFlora.LONG_CLIMB_LIMIT : FlankFlora.HEIGHT_MARGIN;
+    }
+
+    private int farFlankMargin() {
+        return weathered ? FlankFlora.WEATHERED_CLIMB_LIMIT : FlankFlora.HEIGHT_MARGIN;
+    }
+
+    private record CubeKey(int x, int y, int z) {}
+
+    private final class RawCubes implements SurfaceSupport.BlocksAt {
+        private final HashMap<CubeKey, LevelChunkSection> cubes = new HashMap<>();
+        private CubeKey recent;
+        private LevelChunkSection section;
+
+        @Override public BlockState get(int x, int y, int z) {
+            int cx = x >> 4, cy = y >> 4, cz = z >> 4;
+            if (recent == null || cx != recent.x() || cy != recent.y() || cz != recent.z()) {
+                recent = new CubeKey(cx, cy, cz);
+                section = cubes.computeIfAbsent(recent, p -> generateRaw(p.x(), p.y(), p.z()));
+            }
+            return section.getBlockState(x & 15, y & 15, z & 15);
+        }
     }
 
     /** Sorted, gapless runs: recolor a single interval without materializing dense cubes. */
@@ -852,6 +1410,41 @@ public final class MassifGenerator implements CubeGenerator {
         return runs;
     }
 
+    private BlockState summitBlock(BlockState state, VanillaSummits.Profile column, int x, int y, int z) {
+        if (!state.getFluidState().isEmpty() && column.water() < y) return y > column.ground() ? AIR : ROCK;
+        if (summits.hydrology != null && state.is(Blocks.ICE) && Math.abs((long) y - column.water()) <= 1
+                && summits.hydrology.fractures(x, z)) return WATER;
+        return state;
+    }
+
+    private List<FarSurfacePacket.Run> farSummitSlice(List<FarSurfacePacket.Run> runs, LevelChunkSection[] slices,
+                                                      VanillaSummits.Profile column, int x, int z, int base, int rows) {
+        int ground = column.ground();
+        int first = Math.max(Math.max(base, 1136), ground - (column.core() ? VanillaSummits.SKIN : 0));
+        int last = Math.min(Math.min(CEILING, base + rows - 1), ground + VanillaSummits.EXTRA);
+        BlockState previous = null;
+        int start = first;
+        for (int y = first; y <= last; y++) {
+            int slot = (y - base) >> 4;
+            var slice = slices[slot];
+            if (slice == null)
+                slices[slot] = slice = summits.donor(x >> 4, (y - VanillaSummits.OFFSET) >> 4, z >> 4);
+            var state = summitBlock(slice.getBlockState(x & 15, y & 15, z & 15), column, x, y, z);
+            if (state == previous) continue;
+            if (previous != null) {
+                if(previous.is(BlockTags.LOGS))
+                    runs=overlayMatching(runs,start-base,y-base,previous,s -> s.isAir() || s.is(BlockTags.SNOW));
+                else runs=overlay(runs,start-base,y-base,previous);
+            }
+            start = y;
+            previous = state;
+        }
+        if(previous==null)return runs;
+        if(previous.is(BlockTags.LOGS))
+            return overlayMatching(runs,start-base,last+1-base,previous,s -> s.isAir() || s.is(BlockTags.SNOW));
+        return overlay(runs,start-base,last+1-base,previous);
+    }
+
     private static BlockState cavernBlock(CavernTerrain.Cut cut, int y) {
         return y >= cut.low() && y <= cut.high() ? cut.at(y) : cut.lining();
     }
@@ -864,10 +1457,30 @@ public final class MassifGenerator implements CubeGenerator {
     }
 
     private BlockState trailFloor(int x,int z,int y){
+        if (flankGeology != null) {
+            double cover = highland.noise(x, z, 43, 0x37791L) + .43 * highland.noise(x, z, 12, 0x6719L);
+            return cover > -.06 ? GRASS : exposedRock(x,y,z);
+        }
         double wear=highland.noise(x,z,24,0x37791)+.26*highland.noise(x,z,9,0x6719);
         if(wear>.29)return generation>=21?Blocks.ANDESITE.defaultBlockState():GRAVEL;
         if(wear>-.22)return PEBBLES;
         return exposedRock(x,y,z);
+    }
+
+    private BlockState riverBed(int x, int z, int depth) {
+        double sediment=highland.noise(x,z,24,0xF892L)+.32*highland.noise(x,z,8,0xB67A);
+        if(depth>=3 && sediment<-.16)return Blocks.CLAY.defaultBlockState();
+        if(depth<=2 && sediment>.24)return Blocks.SAND.defaultBlockState();
+        return sediment<-.41?PEBBLES:GRAVEL;
+    }
+
+    private BlockState alpinePlant(int x, int z) {
+        int pick = (int) (highland.hash(x, z, 0x7622ABL) & 63);
+        if (pick < 10) return Blocks.SHORT_GRASS.defaultBlockState();
+        if (pick < 14) return Blocks.FERN.defaultBlockState();
+        if (pick == 14) return Blocks.AZURE_BLUET.defaultBlockState();
+        if (pick == 15) return Blocks.MOSS_CARPET.defaultBlockState();
+        return null;
     }
 
     private BlockState exposedRock(int x,int y,int z){
@@ -887,19 +1500,30 @@ public final class MassifGenerator implements CubeGenerator {
         int bottom = Math.max(1080, lowestNeighbor + 1);
         int offset = (int) Math.round(18 * highland.noise(x, z, 83, 0xD721L));
         double damp = highland.noise(x, z, 39, 0x5C80DL) + .25 * highland.noise(x, z, 12, 0x8ABDL);
-        return new CliffFace(bottom, top, offset, damp);
+        return new CliffFace(bottom, top, offset, damp, structured, x, z);
     }
 
-    private record CliffFace(int bottom, int top, int offset, double damp) {
+    private record CliffFace(int bottom, int top, int offset, double damp, boolean structured, int x, int z) {
         private static final int BAND_HEIGHT = 11;
 
         boolean contains(int y) { return y >= bottom && y <= top; }
 
-        int nextBand(int y) {
-            return (Math.floorDiv(y + offset, BAND_HEIGHT) + 1) * BAND_HEIGHT - offset;
+        int nextBand(int x, int y, int z) {
+            if (!structured) return (Math.floorDiv(y + offset, BAND_HEIGHT) + 1) * BAND_HEIGHT - offset;
+            int period = 7 + Math.floorMod((int) Math.round(damp * 13) + x * 17 + z * 23, 7);
+            return (Math.floorDiv(y + offset, period) + 1) * period - offset;
         }
 
-        BlockState rock(int y) {
+        BlockState rock(int x, int y, int z) {
+            if (structured) {
+                double local = .58 * Math.sin(x / 17.0 + z / 31.0 + y / 13.0)
+                        + .31 * Math.sin(x / 5.0 - z / 7.0 - y / 37.0)
+                        + .18 * Math.sin(y / 13.0 + damp);
+                if (local > .52) return ANDESITE;
+                if (local < -.48) return SHELF;
+                if (damp > .34 && local > -.05 && local < .18) return MOSSY_STONE;
+                return ROCK;
+            }
             int band = Math.floorDiv(y + offset, BAND_HEIGHT);
             double shade = Math.sin(band * 1.61) + damp;
             if (damp > .39 && shade < .02) return MOSSY_STONE;
@@ -932,11 +1556,254 @@ public final class MassifGenerator implements CubeGenerator {
         for(var cut:cuts)if(y>=cut.openLow()&&y<=cut.openHigh())return true;
         return false;
     }
+
+    private FlankGeology.Plan flankPlan(int x, int z, int width) {
+        // The extra X/Z reach lets the same plant and its supporting ground be sampled across cube edges.
+        return flankGeology == null ? FlankGeology.Plan.EMPTY : flankGeology.plan(x - 6, z - 6, x + width + 5, z + width + 5);
+    }
+
+    private FlankFlora.Samples treeGround(int x, int z, int radius) {
+        return new FlankSamples(flankGeology.plan(x - radius, z - radius, x + radius, z + radius), false);
+    }
+
+    private boolean donorCanopyFits(int x, int z, int y, Tree kind) {
+        if (!summits.sample(x, z).onSummit() || highland.alpine.contains(x, z, y)) return false;
+        if (kind == Tree.SEQUOIA) return donorTreeFits(x, z, y, kind);
+        var wall = flankGeology.wallColumn(x, z, summits.sample(x, z));
+        return wall == null || wall.solid(y, y) && wall.solid(y - 2, y) && !wall.solid(y + 1, y);
+    }
+
+    private boolean donorTreeFits(int x, int z, int y, Tree kind) {
+        var column = summits.sample(x, z);
+        if (y != column.ground() || !column.onSummit() || highland.alpine.contains(x, z, y)) return false;
+        int roots, height, spread;
+        switch (kind) {
+            case SEQUOIA -> { roots = 6; height = 43; spread = 12; }
+            case DARK_OAK, JUNGLE, MANGROVE -> { roots = 4; height = 30; spread = 8; }
+            default -> { roots = 2; height = 17; spread = 5; }
+        }
+        long key = ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        int slot = (int) MassifTerrain.mix(key) & (donorFooting.length() - 1);
+        var hit = donorFooting.get(slot);
+        if (hit != null && hit.key() == key && hit.roots() == roots) return hit.allowed();
+        var samples = treeGround(x, z, spread);
+        boolean allowed = TreeSupport.platform(samples, x, z, y, roots) && TreeSupport.crown(samples, x, z, y, height, spread);
+        donorFooting.set(slot, new TreeFooting(key, roots, allowed));
+        return allowed;
+    }
+
+    private LodFlank lodFlank(FlankGeology.Plan plan, int x, int z, VanillaSummits.Profile column,
+                             List<CavernTerrain.Cut> cuts, CavernLinks.Hall hall, int scale) {
+        int ground = column.ground();
+        if (column.water() > ground || column.riverBank()) return null;
+        var center = flankGeology.field(plan, x, z, column);
+        var probes = new FlankGeology.Field[scale < 64 ? 1 : layeredWalls && scale >= 128 ? 9 : 5];
+        probes[0] = center;
+        if (probes.length > 1) {
+            int probe = scale / 4, i = 1;
+            int increment = probes.length == 9 ? probe : 2 * probe;
+            for (int dz = -probe; dz <= probe; dz += increment)
+                for (int dx = -probe; dx <= probe; dx += increment) {
+                    if (dx == 0 && dz == 0) continue;
+                    probes[i++] = flankGeology.field(plan, x + dx, z + dz, summits.sample(x + dx, z + dz));
+                }
+        }
+        int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
+        for (var field : probes) {
+            if (field == null) continue;
+            low = Math.min(low, field.low);
+            high = Math.max(high, field.high);
+        }
+        if (low > high) return null;
+        var site = new FlankFlora.Sample(ground, column.water(), center, cuts, hall, false, true);
+        int first = Math.floorDiv(low, scale) * scale, last = Math.floorDiv(high, scale) * scale;
+        int surface = ground >= last + scale ? ground : Integer.MIN_VALUE;
+        var spans = new ArrayList<HighlandFeatures.Span>();
+        BlockState previous = null;
+        int end = last;
+        for (int y = last; y >= first; y -= scale) {
+            boolean baseRock = y <= ground;
+            boolean exactCoverage = independent || layeredWalls && scale >= 64;
+            int added = 0, columns = 0, centerRock = 0, centerCut = 0, cap = y;
+            int centerTop = Math.min(ground, y + scale - 1);
+            for (int i = 0; i < probes.length; i++) {
+                var field = probes[i];
+                if (field == null || y + scale <= field.low || y > field.high) continue;
+                int rock = 0, cut = 0;
+                if (exactCoverage) {
+                    var coverage = independent ? field.coverage(y, scale) : field.wallCoverage(y, scale);
+                    if (coverage == null) continue;
+                    rock = coverage.added();
+                    cut = coverage.cut();
+                    cap = Math.max(cap, coverage.cap());
+                    if (i == 0) centerTop = coverage.naturalTop();
+                } else {
+                    for (int quarter = 1; quarter <= 3; quarter++) {
+                        int height = y + quarter * (scale / 4);
+                        int change = field.change(height);
+                        if (change > 0) {
+                            rock++;
+                            cap = Math.max(cap, height);
+                        }
+                        if (change < 0) cut++;
+                    }
+                }
+                if (rock > 0) columns++;
+                added += rock;
+                if (i == 0) {
+                    centerRock = rock;
+                    centerCut = cut;
+                }
+            }
+            // Side probes preserve a broad body that straddles the center sample. A recess
+            // needs coverage in the center to keep a remote cavity from cutting a solid rim.
+            boolean addition = exactCoverage ? centerRock * 5 >= scale || columns >= 2 && added * 2 >= scale
+                    : centerRock >= 2 || columns >= 2 && added >= 4;
+            boolean preserved = site.preserved(y + scale / 2);
+            boolean cut = exactCoverage ? centerCut * 2 > Math.min(scale, ground - y + 1) : centerCut >= 2;
+            boolean rock = preserved ? baseRock : baseRock ? !cut || !independent && exactCoverage && addition : addition;
+            if (surface == Integer.MIN_VALUE && rock)
+                surface = baseRock ? Math.max(preserved ? Math.min(ground, y + scale - 1) : centerTop,
+                        addition && !(independent && cut) ? cap : y) : cap;
+            BlockState state = rock == baseRock ? null : rock ? ROCK : AIR;
+            if (state == previous) continue;
+            if (previous != null) spans.add(new HighlandFeatures.Span(y + scale, end, previous));
+            end = y;
+            previous = state;
+        }
+        if (previous != null) spans.add(new HighlandFeatures.Span(first, end, previous));
+        if (surface == Integer.MIN_VALUE) surface = Math.min(ground, first - 1);
+        return surface == ground && spans.isEmpty() ? null : new LodFlank(surface, spans);
+    }
+
+    private boolean changesCrown(FlankGeology.Plan plan, int x, int z, VanillaSummits.Profile profile) {
+        int ground = profile.ground();
+        return plan != FlankGeology.Plan.EMPTY && ground + 1 >= plan.low() && ground <= plan.high()
+                && changesCrown(flankGeology.field(plan, x, z, profile), ground);
+    }
+
+    private static boolean changesCrown(FlankGeology.Field field, int ground) {
+        return field != null && (!field.solid(ground) || field.solid(ground + 1));
+    }
+
+    private void applyFlanks(LevelChunkSection out, Column c, int x0, int y0, int z0) {
+        var samples = new FlankSamples(c.flanks(), rockyFlanks || y0 <= c.climbMax() && y0 + 15 >= c.climbMin());
+        for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            int i = z * 16 + x, wx = x0 + x, wz = z0 + z;
+            if (c.flankFields() == null) samples.add(wx, wz, c.vanilla()[i], c.cuts().get(i), c.halls()[i]);
+            else samples.add(wx, wz, c.vanilla()[i], c.cuts().get(i), c.halls()[i], c.flankFields()[i]);
+        }
+        for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            int wx = x0 + x, wz = z0 + z;
+            for (var span : flankSpans(samples, samples.at(wx, wz), wx, wz, y0, y0 + 15, 1)) {
+                for (int y = span.low(); y <= span.high(); y++) {
+                    if (rockyFlanks && span.state() != ROCK && span.state() != AIR) {
+                        var block = out.getBlockState(x, y - y0, z);
+                        boolean soil = span.state().is(Blocks.MOSS_BLOCK) || span.state() == GRASS;
+                        if (soil ? !block.isSolid() : !block.isAir()) continue;
+                    }
+                    out.setBlockState(x, y - y0, z, span.state(), false);
+                }
+            }
+        }
+    }
+
+    private static List<FarSurfacePacket.Run> overlayFlank(List<FarSurfacePacket.Run> runs, int from, int to, BlockState state) {
+        if (state == ROCK || state == AIR) return overlay(runs, from, to, state);
+        boolean soil = state == GRASS || state.is(Blocks.MOSS_BLOCK);
+        return overlayMatching(runs, from, to, state, soil ? BlockState::isSolid : BlockState::isAir);
+    }
+
+    private static List<FarSurfacePacket.Run> overlayMatching(List<FarSurfacePacket.Run> runs, int from, int to,
+                                                               BlockState state, java.util.function.Predicate<BlockState> matches) {
+        if (from == to) return runs;
+        int start = 0;
+        var result = runs;
+        for (var run : runs) {
+            int end = run.end();
+            if (end > from && start < to && matches.test(run.state()))
+                result = overlay(result, Math.max(start, from), Math.min(end, to), state);
+            if (end >= to) break;
+            start = end;
+        }
+        return result;
+    }
+
+    private List<HighlandFeatures.Span> flankSpans(FlankFlora.Samples samples, FlankFlora.Sample site,
+                                                  int x, int z, int low, int high, int scale) {
+        var field = site.field();
+        if (low > high || field == null && scale > 4) return List.of();
+        var spans = new ArrayList<HighlandFeatures.Span>();
+        if (field != null) {
+            boolean coarse = rockyFlanks && scale >= 4;
+            int first = (coarse ? Math.floorDiv(Math.max(low, field.low), scale)
+                    : Math.ceilDiv(Math.max(low, field.low), scale)) * scale;
+            int limit = Math.min(high, field.high);
+            int start = first;
+            BlockState previous = null;
+            for (int y = first; y <= limit; y += scale) {
+                int sampleY = coarse ? y + scale / 2 : y;
+                boolean rock = coarse ? field.solidInCell(y, scale) : field.solid(y);
+                BlockState state = rock == (sampleY <= site.ground()) || site.preserved(sampleY) ? null : rock ? ROCK : AIR;
+                if (state == previous) continue;
+                if (previous != null) spans.add(new HighlandFeatures.Span(start, y - scale, previous));
+                start = y;
+                previous = state;
+            }
+            if (previous != null) spans.add(new HighlandFeatures.Span(start, Math.floorDiv(limit, scale) * scale, previous));
+        }
+        flankFlora.decorate(spans, samples, site, x, z, low, high, scale);
+        return spans;
+    }
+
+    private final class FlankSamples implements FlankFlora.Samples {
+        private final FlankGeology.Plan plan;
+        private final boolean climbs;
+        private final HashMap<Long, FlankFlora.Sample> sites = new HashMap<>();
+
+        FlankSamples(FlankGeology.Plan plan, boolean climbs) {
+            this.plan = plan;
+            this.climbs = climbs;
+        }
+
+        FlankFlora.Sample add(int x, int z, VanillaSummits.Profile column, List<CavernTerrain.Cut> cuts,
+                              CavernLinks.Hall hall) {
+            return add(x, z, column, cuts, hall, flankGeology.field(plan, x, z, column));
+        }
+
+        FlankFlora.Sample add(int x, int z, VanillaSummits.Profile column, List<CavernTerrain.Cut> cuts,
+                              CavernLinks.Hall hall, FlankGeology.Field field) {
+            int ground = column.ground(), water = column.water();
+            boolean climb = climbs && water <= ground && (rockyFlanks
+                    ? field != null && (highland.hash(x, z, 0x7E03F6L) & 7) < (weathered ? 6 : 3)
+                            && (macroFlanks || highland.escarpments.nearTrack(x, z, 57))
+                    : highland.escarpments.climbFace(x, z, ground));
+            var sample = new FlankFlora.Sample(ground, water, field, cuts, hall, climb, rockyFlanks);
+            sites.put(key(x, z), sample);
+            return sample;
+        }
+
+        @Override public FlankFlora.Sample at(int x, int z) {
+            var site = sites.get(key(x, z));
+            if (site != null) return site;
+            var p = summits.sample(x, z);
+            var hall = p.ground() < 250 ? null : cavernLinks.column(x, z);
+            return add(x, z, p, caves.column(x, z, p.ground()), hall);
+        }
+
+        private static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xFFFFFFFFL); }
+    }
     private record FarOverlay(List<HighlandFeatures.Span> trees,List<HighlandFeatures.Span> rocks){}
+    private record TreeFooting(long key, int roots, boolean allowed) {}
+    private record LodFlank(int surface, List<HighlandFeatures.Span> spans) {}
     private record Column(long key, int[] tops, boolean[] grassy, boolean[] shore, int[] water, int min,
-                          int contentMax, List<SurfaceDecor.Piece> pieces, List<List<CavernTerrain.Cut>> cuts,
+                          int contentMax, List<SurfaceDecor.Piece> pieces, List<SurfaceDecor.Piece> trees,
+                          List<List<CavernTerrain.Cut>> cuts,
                           int cutMin, int cutMax, VanillaSummits.Profile[] vanilla, SummitHydrology.Fall[] falls,
+                          RiverOutlets.Spill[] spills,
                           SummitHydrology.Grotto[] grotto, CavernLinks.Hall[] halls, AlpineTerrain.Cap[] alpine,
-                          List<HighlandFeatures.Span>[] landmarks, CliffFace[] cliffs, int cliffMin, boolean[] stony) {}
+                          List<HighlandFeatures.Span>[] landmarks, CliffFace[] cliffs, int cliffMin, boolean[] stony,
+                          FlankGeology.Plan flanks, FlankGeology.Field[] flankFields, BitSet flankCubes,
+                          int climbMin, int climbMax) {}
     private record FarDecor(HighlandTerrain.Profile profile, List<HighlandFeatures.Span> spans, int peak) {}
 }
