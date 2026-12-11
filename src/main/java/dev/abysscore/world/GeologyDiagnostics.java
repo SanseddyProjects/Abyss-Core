@@ -23,7 +23,7 @@ public final class GeologyDiagnostics {
     private static final SimpleCommandExceptionType WORLD = new SimpleCommandExceptionType(
             Component.literal("This command needs an Abyss Core cubic world."));
     private static final SimpleCommandExceptionType SIZE = new SimpleCommandExceptionType(
-            Component.literal("Use a section with at most 1024 samples along each axis and endpoints within the world height."));
+            Component.literal("Keep endpoints within world height; max 1024 samples per axis and 16384 cells for a horizontal slice."));
 
     private GeologyDiagnostics() {}
 
@@ -52,7 +52,9 @@ public final class GeologyDiagnostics {
         int width = length(from, to, step);
         int height = Math.abs(to.getY() - from.getY()) / step + 1;
         if (width > 1024 || height > 1024 || Math.min(from.getY(), to.getY()) < MassifTerrain.FLOOR
-                || Math.max(from.getY(), to.getY()) > MassifTerrain.CEILING) throw SIZE.create();
+                || Math.max(from.getY(), to.getY()) > MassifTerrain.CEILING
+                || from.getY() == to.getY() && (long) samples(from.getX(), to.getX(), step)
+                        * samples(from.getZ(), to.getZ(), step) > 16384) throw SIZE.create();
         try {
             var directory = source.getServer().getWorldPath(LevelResource.ROOT).resolve("abyss-geology");
             Files.createDirectories(directory);
@@ -71,6 +73,7 @@ public final class GeologyDiagnostics {
 
     public static String writeSection(MassifGenerator generator, BlockPos from, BlockPos to, int step, Path file)
             throws IOException {
+        if (from.getY() == to.getY()) return writeHorizontal(generator, from, to, step, file);
         int width = length(from, to, step);
         int top = Math.max(from.getY(), to.getY()), low = Math.min(from.getY(), to.getY());
         int height = (top - low) / step + 1;
@@ -94,7 +97,6 @@ public final class GeologyDiagnostics {
             int wet = rock.water() > rock.ground() ? Math.clamp(Math.ceilDiv(top - rock.water(), step), 0, height) : first;
             if (wet < first) {
                 span(water, left + col, header + wet, first - wet);
-                span(water, left + offset + col, header + wet, first - wet);
             }
             int state = -1, start = 0;
             for (int row = 0; row <= height; row++) {
@@ -104,7 +106,7 @@ public final class GeologyDiagnostics {
                     boolean base = y <= rock.ground(), finalRock = rock.solid(y);
                     if (base) beforeEdge[row] = col;
                     if (finalRock) afterEdge[row] = col;
-                    next = finalRock ? base ? 1 : 2 : base ? 3 : 0;
+                    next = rock.wet(y) && !finalRock ? 4 : finalRock ? base ? 1 : 2 : base ? 3 : 0;
                     if (next == 2) {
                         adds++;
                         maxAddedHeight = Math.max(maxAddedHeight, y - rock.ground());
@@ -114,7 +116,9 @@ public final class GeologyDiagnostics {
                     }
                 }
                 if (next == state) continue;
-                var path = switch (state) { case 1 -> after; case 2 -> added; case 3 -> removed; default -> null; };
+                var path = switch (state) {
+                    case 1 -> after; case 2 -> added; case 3 -> removed; case 4 -> water; default -> null;
+                };
                 if (path != null) span(path, left + offset + col, header + start, row - start);
                 start = row;
                 state = next;
@@ -139,11 +143,11 @@ public final class GeologyDiagnostics {
                 .append("\">\n<rect width=\"100%\" height=\"100%\" fill=\"#f0f3f5\"/>\n");
         rect(svg, left, header, width, height);
         rect(svg, left + offset, header, width, height);
-        path(svg, water, "#71afda");
         path(svg, before, "#4b5360");
         path(svg, after, "#4b5360");
         path(svg, removed, "#c8dce4");
         path(svg, added, "#af542c");
+        path(svg, water, "#71afda");
         label(svg, left, 16, "Before");
         label(svg, left + offset, 16, "After");
         label(svg, left, height + 40, String.format(java.util.Locale.ROOT,
@@ -153,6 +157,42 @@ public final class GeologyDiagnostics {
         label(svg, left, height + 70, shift);
         Files.writeString(file, svg.append("</svg>\n").toString(), StandardCharsets.UTF_8);
         return stats + " | " + shift;
+    }
+
+    private static int samples(int a, int b, int step) {
+        return (int) Math.min(Integer.MAX_VALUE, Math.abs((long) a - b) / step + 1);
+    }
+
+    private static String writeHorizontal(MassifGenerator generator, BlockPos from, BlockPos to, int step, Path file)
+            throws IOException {
+        int width = samples(from.getX(), to.getX(), step), depth = samples(from.getZ(), to.getZ(), step);
+        int x0 = Math.min(from.getX(), to.getX()), z0 = Math.min(from.getZ(), to.getZ()), y = from.getY();
+        int header = 23, left = 5, right = left + width + 10;
+        int canvas = Math.max(2 * width + 20, 350);
+        var before = new StringBuilder();
+        var after = new StringBuilder();
+        var water = new StringBuilder();
+        for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) {
+            var column = generator.geologyColumn(x0 + x * step, z0 + z * step);
+            if (y <= column.ground()) span(before, left + x, header + z, 1);
+            if (column.solid(y)) span(after, right + x, header + z, 1);
+            else if (column.wet(y)) span(water, right + x, header + z, 1);
+        }
+        String title = "Y=" + y + ", XZ origin=(" + x0 + ", " + z0 + "), step=" + step
+                + ", sample grid=" + width + "x" + depth;
+        var svg = new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
+                .append(canvas).append(' ').append(depth + 46).append("\" width=\"")
+                .append(Math.min(1800, canvas * 2)).append("\">\n<rect width=\"100%\" height=\"100%\" fill=\"#f0f3f5\"/>\n");
+        rect(svg, left, header, width, depth);
+        rect(svg, right, header, width, depth);
+        path(svg, before, "#4b5360");
+        path(svg, after, "#4b5360");
+        path(svg, water, "#71afda");
+        label(svg, left, 16, "Before");
+        label(svg, Math.max(right, 68), 16, "After");
+        label(svg, left, header + depth + 16, title);
+        Files.writeString(file, svg.append("</svg>\n").toString(), StandardCharsets.UTF_8);
+        return title;
     }
 
     private static MassifGenerator generator(CommandSourceStack source) throws CommandSyntaxException {

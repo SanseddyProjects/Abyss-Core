@@ -24,7 +24,7 @@ abstract class CubicGeneratorMixin {
         var biomes = source.possibleBiomes();
         if (biomes.size() != 1) return;
         var marker = biomes.iterator().next();
-        int generation = marker.is(AbyssCore.SKY_ARCHWAYS) ? 33 :
+        int generation = marker.is(AbyssCore.COHERENT_GEOLOGY) ? 34 : marker.is(AbyssCore.SKY_ARCHWAYS) ? 33 :
                 marker.is(AbyssCore.LAYERED_ECOLOGIES) ? 32 :
                 marker.is(AbyssCore.STRUCTURED_MASSIFS) ? 30 : marker.is(AbyssCore.NATURAL_MASSIFS) ? 29 : marker.is(AbyssCore.WEATHERED_MASSIFS) ? 28 : marker.is(AbyssCore.VOLUMETRIC_MASSIFS) ? 27 :
                 marker.is(AbyssCore.LAYERED_WALLS) ? 26 :

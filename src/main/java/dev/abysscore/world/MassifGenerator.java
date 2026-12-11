@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.core.IdMap;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
@@ -43,6 +44,13 @@ public final class MassifGenerator implements CubeGenerator {
     private static final int CACHE_SIZE = 2048;
     private final java.util.function.IntBinaryOperator terrain;
     private final int generation;
+    private final long seed;
+    private final CoherentGeology coherent;
+    private final AtomicReferenceArray<CoherentPlan> dryColumns;
+    private final AtomicReferenceArray<CoherentPlan> wetColumns;
+    private final AtomicReferenceArray<PaintedColumn> paintedColumns;
+    private final AtomicReferenceArray<CoherentTile> coherentTiles;
+    private final AtomicReferenceArray<CoherentLandmarks> coherentLandmarks;
     private final boolean legacySpillways;
     private final boolean stonyCliffs;
     private final SurfaceDecor decor;
@@ -80,10 +88,18 @@ public final class MassifGenerator implements CubeGenerator {
     public MassifGenerator(long seed, Registry<Biome> biomes, int generation, RegistryAccess access) {
         registries = access;
         this.generation = generation;
+        this.seed = seed;
+        boolean coherentGeneration = generation == 34;
+        coherent = coherentGeneration ? new CoherentGeology(seed) : null;
+        dryColumns = coherentGeneration ? new AtomicReferenceArray<>(8192) : null;
+        wetColumns = coherentGeneration ? new AtomicReferenceArray<>(16384) : null;
+        paintedColumns = coherentGeneration ? new AtomicReferenceArray<>(16384) : null;
+        coherentTiles = coherentGeneration ? new AtomicReferenceArray<>(256) : null;
+        coherentLandmarks = coherentGeneration ? new AtomicReferenceArray<>(512) : null;
         rockyFlanks = generation >= 24;
-        macroFlanks = generation >= 25;
-        layeredWalls = generation >= 26;
-        independent = generation >= 27;
+        macroFlanks = generation >= 25 && !coherentGeneration;
+        layeredWalls = generation >= 26 && !coherentGeneration;
+        independent = generation >= 27 && !coherentGeneration;
         weathered = generation >= 28;
         naturalized = generation >= 29;
         structured = generation >= 30;
@@ -91,11 +107,11 @@ public final class MassifGenerator implements CubeGenerator {
         stonyCliffs = generation >= 20;
         highland = generation >= 4 ? new HighlandTerrain(seed, generation>=11, generation>=13, generation>=14,
                 generation>=15, generation==15 || generation==16, generation>=18, generation>=21, generation>=22,
-                generation==23, rockyFlanks, generation>=31) : null;
+                generation==23, rockyFlanks, generation>=31, coherent) : null;
         caves = generation >= 5 ? new CavernTerrain(highland, generation>=18) : null;
         cavernLinks=generation>=12?new CavernLinks(highland,caves,generation>=13,generation>=21):null;
         summits = generation >= 6 ? new VanillaSummits(highland,seed,java.util.Objects.requireNonNull(access), generation>=7,generation>=8,generation) : null;
-        flankGeology = generation >= 23 ? new FlankGeology(highland, rockyFlanks, summits, macroFlanks, layeredWalls,
+        flankGeology = generation >= 23 && !coherentGeneration ? new FlankGeology(highland, rockyFlanks, summits, macroFlanks, layeredWalls,
                 independent, weathered, naturalized, structured) : null;
         flankFlora = flankGeology == null ? null : new FlankFlora(highland, rockyFlanks, macroFlanks, layeredWalls, weathered,
                 naturalized, structured, independent ? flankGeology::climbLane : null);
@@ -104,14 +120,17 @@ public final class MassifGenerator implements CubeGenerator {
         decor = generation >= 3 && summits == null ? new SurfaceDecor(seed, terrain) : null;
         wilderness = highland == null || summits != null ? null : new HighlandFeatures(highland, decor);
         woodland=generation>=11?new WoodlandFeatures(highland,summits,biomes,
-                macroFlanks ? this::treeGround : null, layeredWalls):null;
+                macroFlanks || coherentGeneration ? this::treeGround : null, layeredWalls || coherentGeneration):null;
         arches=generation>=11?new StoneArches(highland,summits):null;
         skyArches=generation==15?new SkyArches(highland,highland.coast)
-                :generation>=33?new SkyArches(highland,highland.coast,true):null;
-        landmarks = generation >= 16 ? new MassifLandmarks(highland, summits, generation>=17, generation>=19) : null;
-        outlets = weathered ? new RiverOutlets(summits, highland, this::baseSurface) : null;
-        if (layeredWalls) summits.restrictTrees(this::donorTreeFits, this::donorCanopyFits);
+                :generation>=33?new SkyArches(highland,highland.coast,true,
+                        coherentGeneration ? this::primarySurface : null):null;
+        landmarks = generation >= 16 ? new MassifLandmarks(highland, summits, generation>=17, generation>=19,
+                coherentGeneration ? this::primarySurface : null) : null;
+        outlets = weathered ? new RiverOutlets(summits, highland, this::baseSurface, coherentGeneration) : null;
+        if (layeredWalls || coherentGeneration) summits.restrictTrees(this::donorTreeFits, this::donorCanopyFits);
         biome = biomes.getHolderOrThrow(switch (generation) {
+            case 34 -> AbyssCore.COHERENT_GEOLOGY;
             case 33 -> AbyssCore.SKY_ARCHWAYS;
             case 32 -> AbyssCore.LAYERED_ECOLOGIES;
             case 31 -> AbyssCore.SHARP_ESCARPMENTS;
@@ -159,6 +178,7 @@ public final class MassifGenerator implements CubeGenerator {
 
     @Override public String id() { return "abyss_core:massifs_v" + generation; }
     @Override public String farFingerprint() { return switch (generation) {
+        case 34 -> "abyss-coherent-geology-v5";
         case 33 -> "abyss-sky-archways-v1";
         case 32 -> "abyss-layered-ecologies-v1";
         case 31 -> "abyss-sharp-escarpments-v1";
@@ -197,6 +217,7 @@ public final class MassifGenerator implements CubeGenerator {
     @Override public int seaLevel() { return FLOOR; }
     @Override public boolean barren(int x, int z, int y) { return y < 0; }
     @Override public int surfaceY(int x, int z) {
+        if (coherent != null) return coherentPlan(x, z, true).surface();
         int top = baseSurface(x, z);
         if (outlets != null) {
             var spill = outlets.at(x, z, summits.sample(x, z));
@@ -206,6 +227,7 @@ public final class MassifGenerator implements CubeGenerator {
     }
 
     private int baseSurface(int x, int z) {
+        if (coherent != null) return coherentPlan(x, z, false).surface();
         if (highland == null) return terrain.applyAsInt(x, z);
         var summit = summits == null ? null : summits.sample(x, z);
         int ground, water;
@@ -239,6 +261,7 @@ public final class MassifGenerator implements CubeGenerator {
     }
 
     @Override public Holder<Biome> biome(int x, int y, int z) {
+        if (coherent != null) return coherentBiome(x, y, z, coherentPlan(x, z, true));
         if(summits!=null && y>=1120) {
             var p=summits.sample(x,z);
             if(p.onSummit() && y>=p.ground()-VanillaSummits.EXTRA) return visibleSummitBiome(x,y,z);
@@ -255,14 +278,19 @@ public final class MassifGenerator implements CubeGenerator {
     }
     @Override public boolean handlesInitialPopulation() { return true; }
     @Override public boolean zoomSnapshotsOffThread() { return true; }
-    @Override public int lowestGround(int cubeX, int cubeZ) { return column(cubeX, cubeZ).min(); }
+    @Override public int lowestGround(int cubeX, int cubeZ) {
+        return coherent == null ? column(cubeX, cubeZ).min() : coherentTile(cubeX, cubeZ).minSurface;
+    }
     @Override public int lowestSurface(int cubeX, int cubeZ) {
+        if (coherent != null) return coherentTile(cubeX, cubeZ).lowestFace;
         var c = column(cubeX, cubeZ);
         int first = c.flankCubes() == null ? -1 : c.flankCubes().nextSetBit(0);
         return Math.min(c.min(), first >= 0 ? FLOOR + first * 16
                 : macroFlanks ? Integer.MAX_VALUE : c.flanks().low());
     }
-    @Override public int highestSurface(int cubeX, int cubeZ) { return column(cubeX, cubeZ).contentMax(); }
+    @Override public int highestSurface(int cubeX, int cubeZ) {
+        return coherent == null ? column(cubeX, cubeZ).contentMax() : coherentTile(cubeX, cubeZ).contentMax;
+    }
 
     private boolean hasFlank(Column c, int y0) {
         return macroFlanks ? c.flankCubes().get((y0 - FLOOR) >> 4)
@@ -272,18 +300,29 @@ public final class MassifGenerator implements CubeGenerator {
 
     private enum CubeKind { OUTSIDE_WORLD, ABOVE_CONTENT, BURIED_ROCK, MIXED }
 
-    record GeologyColumn(int ground, int water, FlankGeology.Field field) {
-        boolean solid(int y) { return field == null ? y <= ground : field.solid(y); }
+    record GeologyColumn(int ground, int water, FlankGeology.Field field, RockColumn volume) {
+        boolean solid(int y) {
+            return volume != null ? volume.at(y).isSolid() : field == null ? y <= ground : field.solid(y);
+        }
+
+        boolean wet(int y) {
+            return volume == null ? y > ground && y <= water : !volume.at(y).getFluidState().isEmpty();
+        }
     }
 
     GeologyColumn geologyColumn(int x, int z) {
-        if (summits == null || flankGeology == null) return new GeologyColumn(terrain.applyAsInt(x, z), FLOOR, null);
+        if (coherent != null) {
+            var plan = coherentPlan(x, z, true);
+            return new GeologyColumn(plan.profile.ground(), plan.profile.water(), null, plan.volume);
+        }
+        if (summits == null || flankGeology == null) return new GeologyColumn(terrain.applyAsInt(x, z), FLOOR, null, null);
         var profile = summits.sample(x, z);
         var field = flankGeology.field(flankGeology.plan(x, z, x, z), x, z, profile);
-        return new GeologyColumn(profile.ground(), profile.water(), field);
+        return new GeologyColumn(profile.ground(), profile.water(), field, null);
     }
 
     String geologyProbe(int x, int y, int z, int level) {
+        if (coherent != null) return coherentProbe(x, y, z, level);
         var geometry = geologyColumn(x, z);
         var profile = summits == null ? null : summits.sample(x, z);
         String selection = flankGeology == null ? "no flank profile in this generation" : flankGeology.describe(x, y, z, profile);
@@ -293,17 +332,19 @@ public final class MassifGenerator implements CubeGenerator {
         var c = column(x >> 4, z >> 4);
         boolean flank = cy >= FLOOR && cy <= CEILING && hasFlank(c, cy);
         var kind = classify(c, cy, flank);
-        int step = 1 << level, size = 16 * step;
-        var far = new FarColumn();
-        farColumnCompact(level, Math.floorDiv(x, size), Math.floorDiv(z, size), far);
-        int row = Math.floorDiv(y, step) - far.bottom * 16;
-        String farState = row < 0 || row >= far.packet.height() ? "outside packet"
-                : far.packet.block(Math.floorDiv(x, step) & 15, row, Math.floorDiv(z, step) & 15).toString();
-        return selection + " | inherited Y=" + geometry.ground() + " final surface Y=" + surfaceY(x, z)
+        String stage = "stages=baseHeight->flankProfile"
+                + (generation >= 11 ? "->cavernsAndLandmarks" : "")
+                + (outlets != null ? "->riverOutlets" : "")
+                + "->surfaceMaterials";
+        var physical = generate(x >> 4, y >> 4, z >> 4).getBlockState(x & 15, y & 15, z & 15);
+        return "seed=" + seed + " generation=" + generation + " " + stage + " | " + selection
+                + " | inherited Y=" + geometry.ground() + " final surface Y=" + surfaceY(x, z)
                 + " | rock at Y=" + y + " " + (y <= geometry.ground()) + " -> " + geometry.solid(y)
                 + " | cube=" + kind + " (flank=" + flank + ", content max=" + c.contentMax()
                 + ", lowest ground=" + c.min() + ", cliff min=" + c.cliffMin()
-                + ", other cuts=" + c.cutMin() + ".." + c.cutMax() + ") | LOD " + step + " " + farState;
+                + ", other cuts=" + c.cutMin() + ".." + c.cutMax() + ") | physical=" + physical
+                + " | LOD 1=" + farProbeState(x, y, z, 0)
+                + (level == 0 ? "" : " | LOD " + (1 << level) + "=" + farProbeState(x, y, z, level));
     }
 
     private CubeKind classify(Column c, int y0, boolean flank) {
@@ -315,7 +356,515 @@ public final class MassifGenerator implements CubeGenerator {
         return CubeKind.MIXED;
     }
 
+    private int primarySurface(int x, int z) {
+        return coherent.rock(x, z, summits.height(x, z), highland).top();
+    }
+
+    private CoherentPlan coherentPlan(int x, int z, boolean wet) {
+        var cache = wet ? wetColumns : dryColumns;
+        long key = ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        int slot = (int) MassifTerrain.mix(key) & (cache.length() - 1);
+        var hit = cache.get(slot);
+        if (hit != null && hit.key == key) return hit;
+        CoherentPlan plan;
+        if (wet) {
+            var dry = coherentPlan(x, z, false);
+            plan = coherentWater(x, z, dry);
+        } else {
+            var profile = summits.sample(x, z);
+            var rock = coherent.rock(x, z, profile.ground(), highland);
+            var volume = primaryVolume(rock);
+            if (coherent.exposedWall(x, z))
+                weatherWall(volume, x, z, rock.margin() >= 0 ? profile.ground() - 6 : rock.top());
+            int cap = rock.margin() >= 0 ? profile.ground() - 28 : rock.top();
+            coherentCaves(volume, x, z, rock.top(), cap);
+            int surface = volume.build().top(BlockState::isSolid);
+            for (var span : rockSpans(x, z, surface, 1))
+                volume.paint(span.low(), span.high(), span.state(), BlockState::isAir);
+            for (var span : coherentLandmarkPlan(x, z).spans(x, z, surface, 1, false,
+                    profile.water() > profile.ground(), stonyCliffs))
+                volume.paint(span.low(), span.high(), span.state(), BlockState::isAir);
+            plan = new CoherentPlan(key, profile, volume.build(), null);
+        }
+        cache.set(slot, plan);
+        return plan;
+    }
+
+    private MassifLandmarks.Plan coherentLandmarkPlan(int x, int z) {
+        int cx = x >> 6, cz = z >> 6;
+        long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+        int slot = (int) MassifTerrain.mix(key) & (coherentLandmarks.length() - 1);
+        var hit = coherentLandmarks.get(slot);
+        if (hit != null && hit.key == key) return hit.plan;
+        var plan = landmarks.intersecting(cx << 6, cz << 6, 64);
+        coherentLandmarks.set(slot, new CoherentLandmarks(key, plan));
+        return plan;
+    }
+
+    private static RockColumn.Builder primaryVolume(CoherentGeology.Rock rock) {
+        var volume = new RockColumn.Builder();
+        int[] bounds = rock.bounds();
+        for (int i = 0; i < bounds.length; i += 2) volume.paint(bounds[i], bounds[i + 1], ROCK);
+        volume.paint(FLOOR, FLOOR, BEDROCK);
+        return volume;
+    }
+
+    private void weatherWall(RockColumn.Builder volume, int x, int z, int limit) {
+        // Local facies crop out as oblique patches; they never add or remove a voxel.
+        double fold = 162 * highland.noise(x, z, 340, 0xC923) + 52 * highland.noise(x, z, 99, 0x3D39);
+        for (int i = 0; i < 3; i++) {
+            double patch = highland.noise(x, z, 222 - 25 * i, 0x83FB + 123 * i);
+            if (patch < -.22) continue;
+            int at = (int) (330 + 328 * i + (i == 1 ? -.56 : 1) * fold);
+            int thick = (int) (27 + 62 * patch);
+            volume.paint(at, Math.min(limit, at + thick), patch > .30 ? SHELF : ANDESITE, state -> state == ROCK);
+        }
+    }
+
+    private void coherentCaves(RockColumn.Builder volume, int x, int z, int surface, int cap) {
+        for (var cut : caves.column(x, z, surface)) {
+            volume.paint(cut.low() - 3, Math.min(cap, cut.high() + 3), cut.lining(), s -> s == ROCK);
+            volume.paint(cut.low(), Math.min(cap, cut.openLow() - 1), cut.at(cut.low()), BlockState::isSolid);
+            volume.paint(cut.openHigh() + 1, Math.min(cap, cut.high()), cut.at(cut.high()), BlockState::isSolid);
+            if (cut.open()) {
+                // A cave removes existing rock only; its lining cannot bridge open air.
+                volume.paint(cut.openLow(), Math.min(cap, cut.openHigh()), AIR, BlockState::isSolid);
+                var floor = cut.at(cut.openLow());
+                if (!floor.isAir() && cut.openLow() < cap && volume.at(cut.openLow() - 1).isSolid())
+                    volume.paint(cut.openLow(), cut.openLow(), floor, BlockState::isAir);
+            }
+        }
+        var hall = surface < 250 ? null : cavernLinks.column(x, z);
+        if (hall != null && hall.floor() + 2 <= cap) {
+            volume.paint(hall.floor(), hall.floor(), galleryFloor(x, z), BlockState::isSolid);
+            int roof = Math.min(cap, hall.roof());
+            volume.paint(hall.floor() + 1, roof, AIR, BlockState::isSolid);
+            if (hall.glow() && volume.at(roof + 1).isSolid())
+                volume.paint(roof, roof, ROOF_LICHEN, BlockState::isAir);
+        }
+    }
+
+    private CoherentPlan coherentWater(int x, int z, CoherentPlan dry) {
+        var profile = dry.profile;
+        int ground = profile.ground(), water = profile.water();
+        if (ground < 700 && !coherent.nearCrown(x, z)) return dry;
+        var spill = outlets.at(x, z, profile);
+        boolean wetted = water > ground && dry.volume.at(ground).isSolid();
+        if (!wetted && spill == null) return dry;
+        var volume = new RockColumn.Builder(dry.volume);
+        if (wetted) {
+            volume.paint(ground - 1, ground, riverBed(x, z, water - ground), BlockState::isSolid);
+            volume.paint(ground + 1, water, WATER, BlockState::isAir);
+        }
+        if (spill != null) {
+            if (spill.falling()) {
+                volume.paint(spill.low(), spill.high(), FALLING, BlockState::isAir);
+            } else if (volume.at(spill.low() - 1).isSolid()) {
+                if (spill.bank()) {
+                    volume.paint(spill.low(), spill.high(), riverBed(x, z, 1), BlockState::isAir);
+                } else {
+                    // This is a shallow cut through the rim, not a bypass of the wall model.
+                    volume.paint(spill.low(), spill.low(), riverBed(x, z, 1));
+                    volume.paint(spill.low() + 1, spill.high(), WATER);
+                    volume.paint(spill.high() + 1, Math.min(spill.trim() + 2, spill.high() + 5), AIR);
+                }
+            }
+        }
+        return new CoherentPlan(dry.key, profile, volume.build(), spill);
+    }
+
+    private RockColumn coherentMaterial(int x, int z) {
+        long key = ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        int slot = (int) MassifTerrain.mix(key) & (paintedColumns.length() - 1);
+        var hit = paintedColumns.get(slot);
+        if (hit != null && hit.key == key) return hit.volume;
+        var plan = coherentPlan(x, z, true);
+        var profile = plan.profile;
+        int ground = profile.ground();
+        var paint = new RockColumn.Builder(plan.volume);
+        if (profile.onSummit() && plan.volume.at(ground).isSolid()
+                && plan.volume.at(ground + 1).isAir() && profile.water() <= ground) {
+            paintCrown(paint, x, z, profile);
+        }
+        int start = FLOOR;
+        for (var run : plan.volume.runs()) {
+            int floor = run.end() - 1;
+            if (floor >= -100 && floor < 1420 && (floor != ground || !profile.onSummit())
+                    && floor - start > 1 && run.state().isSolid()
+                    && plan.volume.at(floor + 1).isAir() && plan.volume.at(floor + 2).isAir())
+                paintShelf(paint, plan.volume, x, floor, z);
+            start = run.end();
+        }
+        if (coherent.exposedWall(x, z)) paintTerraceTree(paint, x, z);
+        var volume = paint.build();
+        paintedColumns.set(slot, new PaintedColumn(key, volume));
+        return volume;
+    }
+
+    private void paintCrown(RockColumn.Builder paint, int x, int z, VanillaSummits.Profile profile) {
+        int y = profile.ground();
+        int grade = coherentGrade(x, z, y);
+        if (highland.alpine.contains(x, z, y)) {
+            var cap = highland.alpine.cap(x, z, y, grade);
+            paint.paint(y - 2, y - 1, cap.under(), s -> s == ROCK);
+            paint.paint(y, y, cap.top(), s -> s == ROCK);
+            if (cap.snow() != null) paint.paint(y + 1, y + 1, cap.snow(), BlockState::isAir);
+            else if (cap.top() == GRASS) {
+                var plant = alpinePlant(x, z);
+                if (plant != null) paint.paint(y + 1, y + 1, plant, BlockState::isAir);
+            }
+        } else if (grade <= 5 && paint.at(y) == ROCK) {
+            paint.paint(y - 3, y - 1, LOAM, s -> s == ROCK);
+            var donor = summits.donor(x >> 4, (y - VanillaSummits.OFFSET) >> 4, z >> 4);
+            var cap = donor.getBlockState(x & 15, y & 15, z & 15);
+            paint.paint(y, y, cap.is(BlockTags.DIRT) || cap.is(Blocks.SAND) || cap.is(Blocks.GRAVEL) ? cap : GRASS);
+            // Use the donor's flora, not its solid terrain, water or carved voxels.
+            int ceiling = Math.min(CEILING, y + VanillaSummits.EXTRA);
+            for (int cy = (y + 1) >> 4; cy <= ceiling >> 4; cy++) {
+                var slice = summits.donor(x >> 4, cy - (VanillaSummits.OFFSET >> 4), z >> 4);
+                for (int h = Math.max(y + 1, cy << 4); h <= Math.min((cy << 4) + 15, ceiling); h++) {
+                    var state = slice.getBlockState(x & 15, h & 15, z & 15);
+                    if ((SurfaceSupport.dependent(state) || state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS))
+                            && state.getFluidState().isEmpty())
+                        paint.paint(h, h, state, BlockState::isAir);
+                }
+            }
+        } else {
+            paint.paint(y - 2, y, exposedRock(x, y, z), s -> s == ROCK);
+        }
+        for (var span : woodland.spans(x, z, y))
+            paint.paint(span.low(), span.high(), span.state(),
+                    s -> s.isAir() || span.state().is(BlockTags.LOGS) && s.is(BlockTags.SNOW));
+    }
+
+    private int coherentGrade(int x, int z, int y) {
+        return Math.max(Math.max(Math.abs(y - summits.height(x - 1, z)), Math.abs(y - summits.height(x + 1, z))),
+                Math.max(Math.abs(y - summits.height(x, z - 1)), Math.abs(y - summits.height(x, z + 1))));
+    }
+
+    private void paintShelf(RockColumn.Builder paint, RockColumn rock, int x, int y, int z) {
+        boolean sheltered = !rock.all(y + 3, y + 17, BlockState::isAir);
+        double patch = .72 * highland.noise(x, z, 58, 0xB34C) + .28 * highland.noise(x, z, 14, 0xCB10);
+        if (patch < (sheltered ? -.32 : -.05)) return;
+        if (!coherentPlan(x - 2, z, true).volume.at(y - 2).isSolid()
+                || !coherentPlan(x + 2, z, true).volume.at(y - 2).isSolid()
+                || !coherentPlan(x, z - 2, true).volume.at(y - 2).isSolid()
+                || !coherentPlan(x, z + 2, true).volume.at(y - 2).isSolid()) return;
+        paint.paint(y, y, patch > .16 || sheltered ? MOSS : PEBBLES, s -> s == ROCK || s == SHELF);
+        long bits = highland.hash(x, z, 0x7E03F6L ^ y);
+        if (patch > .19 && (bits & 127) < 8) growShelfVines(paint, x, y, z, bits);
+        if ((bits & 15) > 4) return;
+        BlockState plant = sheltered && (bits & 1) == 0 ? Blocks.BROWN_MUSHROOM.defaultBlockState()
+                : (bits & 16) != 0 ? Blocks.FERN.defaultBlockState() : Blocks.SHORT_GRASS.defaultBlockState();
+        paint.paint(y + 1, y + 1, plant, BlockState::isAir);
+        if (sheltered && (bits & 31) < 3) {
+            for (int roof = y + 5; roof <= y + 17; roof++) {
+                if (!rock.at(roof).isSolid() || !rock.at(roof - 1).isAir()) continue;
+                paint.paint(roof - 1, roof - 1, Blocks.HANGING_ROOTS.defaultBlockState(), BlockState::isAir);
+                break;
+            }
+        }
+    }
+
+    private void growShelfVines(RockColumn.Builder paint, int x, int y, int z, long bits) {
+        for (int i = 0; i < 4; i++) {
+            var direction = Direction.from2DDataValue((i + (int) bits) & 3);
+            int sx = x + direction.getStepX(), sz = z + direction.getStepZ();
+            var wall = coherentPlan(sx, sz, true).volume;
+            int at = y + 1;
+            while (at <= y + 36 && wall.at(at).isSolid() && paint.at(at).isAir()) at++;
+            if (at < y + 5 || at > y + 36 || !wall.all(at, at + 1, BlockState::isAir)
+                    || !paint.at(at).isAir()) continue;
+            var vine = Blocks.VINE.defaultBlockState().setValue(VineBlock.getPropertyForFace(direction), true);
+            paint.paint(y + 1, at - 1, vine);
+            return;
+        }
+    }
+
+    private void paintTerraceTree(RockColumn.Builder paint, int x, int z) {
+        int cx = Math.floorDiv(x, 20), cz = Math.floorDiv(z, 20);
+        long site = highland.hash(cx, cz, 0x861D3B4L);
+        int tx = 20 * cx + 7 + (int) (site >>> 8 & 7), tz = 20 * cz + 7 + (int) (site >>> 15 & 7);
+        int dx = x - tx, dz = z - tz;
+        if ((site & 7) >= 3 || dx * dx + dz * dz > 36
+                || highland.noise(tx, tz, 131, 0x1C0BA) < .09) return;
+        var samples = treeGround(tx, tz, 6);
+        var root = samples.at(tx, tz);
+        for (var run : root.volume().runs().reversed()) {
+            int y = run.end() - 1;
+            if (y < 430 || y >= 1240 || !run.state().isSolid() || !root.floor(y)) continue;
+            int height = 5 + (int) (site >>> 25 & 3);
+            if (!TreeSupport.platform(samples, tx, tz, y, 2)
+                    || !TreeSupport.crown(samples, tx, tz, y, height + 3, 5)) continue;
+            var spans = new ArrayList<HighlandFeatures.Span>(2);
+            new HangingIsland.Tree(tx, tz, y, height, false).spans(x, z, y, spans);
+            for (var span : spans) paint.paint(span.low(), span.high(), span.state(),
+                    s -> s.isAir() || span.state().is(BlockTags.LOGS) && s.is(BlockTags.LEAVES));
+            return;
+        }
+    }
+
+    private Holder<Biome> coherentBiome(int x, int y, int z, CoherentPlan plan) {
+        int ground = plan.profile.ground();
+        if (plan.profile.onSummit() && y >= ground - VanillaSummits.EXTRA)
+            return visibleSummitBiome(x, y, z);
+        if (y >= 0 && y < 1015) {
+            for (int floor = Math.min(1014, y + 4); floor >= Math.max(0, y - 12); floor--) {
+                if (plan.volume.at(floor).isSolid() && plan.volume.at(floor + 1).isAir()
+                        && highland.noise(x, z, 58, 0xB34C) >= -.12) return subcloudBiome;
+            }
+        }
+        return biome;
+    }
+
+    private CoherentTile coherentTile(int cx, int cz) {
+        long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+        int slot = (int) MassifTerrain.mix(key) & (coherentTiles.length() - 1);
+        var hit = coherentTiles.get(slot);
+        if (hit != null && hit.key == key) return hit;
+        var cells = new RockColumn[256];
+        int lo = CEILING, hi = FLOOR, face = CEILING, buriedThrough = CEILING;
+        for (int i = 0; i < cells.length; i++) {
+            int x = (cx << 4) + (i & 15), z = (cz << 4) + (i >> 4);
+            var plan = coherentPlan(x, z, true);
+            var column = coherentMaterial(x, z);
+            cells[i] = column;
+            lo = Math.min(lo, plan.surface());
+            hi = Math.max(hi, column.top(s -> !s.isAir()));
+            face = Math.min(face, column.lowestFace());
+            buriedThrough = Math.min(buriedThrough, column.foundationRockTop());
+        }
+        var made = new CoherentTile(key, cells, lo, hi, face, buriedThrough);
+        coherentTiles.set(slot, made);
+        return made;
+    }
+
+    private static CubeKind coherentKind(CoherentTile tile, int y) {
+        if (y > CEILING || y + 15 < FLOOR) return CubeKind.OUTSIDE_WORLD;
+        if (y > tile.contentMax) return CubeKind.ABOVE_CONTENT;
+        if (y > FLOOR && y + 15 <= tile.buriedThrough) return CubeKind.BURIED_ROCK;
+        for (var cell : tile.cells) if (!cell.buried(y, y + 15)) return CubeKind.MIXED;
+        return CubeKind.BURIED_ROCK;
+    }
+
+    private LevelChunkSection coherentCube(int cx, int cy, int cz) {
+        if (cy < FLOOR >> 4 || cy > CEILING >> 4) return section(AIR);
+        int y0 = cy << 4;
+        var tile = coherentTile(cx, cz);
+        switch (coherentKind(tile, y0)) {
+            case OUTSIDE_WORLD, ABOVE_CONTENT -> { return section(AIR); }
+            case BURIED_ROCK -> { return section(ROCK); }
+            case MIXED -> { }
+        }
+        var states = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, AIR, PalettedContainer.Strategy.SECTION_STATES);
+        var palette = new PalettedContainer<>(biomeIds, biome, PalettedContainer.Strategy.SECTION_BIOMES);
+        var support = new SurfaceSupport.View((x, y, z) -> coherentMaterial(x, z).at(y), registries, biome);
+        var pos = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < tile.cells.length; i++) {
+            int x = i & 15, z = i >> 4;
+            int start = FLOOR;
+            for (var run : tile.cells[i].runs()) {
+                if (!run.state().isAir()) {
+                    for (int y = Math.max(y0, start); y < Math.min(y0 + 16, run.end()); y++) {
+                        pos.set((cx << 4) + x, y, (cz << 4) + z);
+                        states.getAndSetUnchecked(x, y - y0, z, supportedState(run.state(), support, pos));
+                    }
+                }
+                if (run.end() >= y0 + 16) break;
+                start = run.end();
+            }
+        }
+        if (y0 + 15 >= 0)
+            for (int z = 0; z < 4; z++) for (int x = 0; x < 4; x++) {
+                int wx = (cx << 4) + x * 4 + 2, wz = (cz << 4) + z * 4 + 2;
+                var plan = coherentPlan(wx, wz, true);
+                for (int y = 0; y < 4; y++)
+                    palette.getAndSetUnchecked(x, y, z, coherentBiome(wx, y0 + y * 4 + 2, wz, plan));
+            }
+        return new LevelChunkSection(states, palette);
+    }
+
+    private static BlockState supportedState(BlockState state, SurfaceSupport.View support, BlockPos pos) {
+        if (SurfaceSupport.dependent(state)) return SurfaceSupport.validate(state, support, pos);
+        if (state.hasProperty(SnowyDirtBlock.SNOWY)) {
+            var above = support.getBlockState(pos.above());
+            boolean snowy = above.is(BlockTags.SNOW) && (!SurfaceSupport.dependent(above)
+                    || !SurfaceSupport.validate(above, support, pos.above()).isAir());
+            return state.setValue(SnowyDirtBlock.SNOWY, snowy);
+        }
+        return state;
+    }
+
+    private void coherentFar(int level, int columnX, int columnZ, FarColumn out) {
+        int step = 1 << level, size = 16 * step;
+        int x0 = columnX * size, z0 = columnZ * size;
+        var exact = step == 1 ? coherentTile(columnX, columnZ) : null;
+        var cells = exact == null ? new RockColumn[256] : exact.cells;
+        int low = CEILING, high = FLOOR;
+        for (int i = 0; i < cells.length; i++) {
+            int x = x0 + (i & 15) * step + step / 2, z = z0 + (i >> 4) * step + step / 2;
+            if (exact == null) {
+                var plan = coherentPlan(x, z, true);
+                var volume = new RockColumn.Builder(plan.volume);
+                var profile = plan.profile;
+                int ground = profile.ground();
+                if (profile.onSummit() && volume.at(ground).isSolid() && volume.at(ground + 1).isAir()) {
+                    if (highland.alpine.contains(x, z, ground)) {
+                        var cap = highland.alpine.cap(x, z, ground, coherentGrade(x, z, ground));
+                        volume.paint(ground, ground, cap.top(), state -> state == ROCK);
+                        if (cap.snow() != null) volume.paint(ground, ground, Blocks.SNOW_BLOCK.defaultBlockState());
+                    } else if (coherentGrade(x, z, ground) <= 5) {
+                        volume.paint(ground, ground, GRASS, state -> state == ROCK);
+                    }
+                    // Above 8 blocks the canopy previews are optional scenery.
+                    // They must not plan dozens of exact footholds per far sample.
+                    if (step <= 8)
+                        for (var span : woodland.lodSpans(x, z, ground, step))
+                            volume.paint(span.low(), span.high(), span.state(), BlockState::isAir);
+                }
+                cells[i] = volume.build();
+            }
+            low = Math.min(low, cells[i].lowestFace());
+            high = Math.max(high, cells[i].top(state -> !state.isAir()));
+        }
+        int top = Math.floorDiv(high, size);
+        int bottom = Math.max(top - Far.MAX_SECTIONS + 1, Math.floorDiv(Math.max(FLOOR, low - step), size));
+        int base = bottom * size, rows = (top - bottom + 1) * 16;
+        out.bottom = bottom;
+        out.sections.clear();
+        var palette = new ArrayList<>(farBiomes);
+        var columns = new ArrayList<List<FarSurfacePacket.Run>>(256);
+        var support = exact == null ? null
+                : new SurfaceSupport.View((x, y, z) -> coherentMaterial(x, z).at(y), registries, biome);
+        for (int i = 0; i < cells.length; i++) {
+            int x = x0 + (i & 15) * step + step / 2, z = z0 + (i >> 4) * step + step / 2;
+            var plan = coherentPlan(x, z, true);
+            int surface = plan.surface();
+            var runs = projectVolume(cells[i], step, base, rows, x, z, support);
+            columns.add(runs);
+            int row = Math.floorDiv(surface - base, step);
+            out.drops[i] = (short) (row >= 0 && row < rows && lodTerrain(farState(runs, row))
+                    ? Math.min(65535, (base + (row + 1) * step - surface - 1) * Far.DROP_UNIT) : 0);
+            if ((i & 3) == 2 && ((i >> 4) & 3) == 2)
+                palette.set((i >> 6) * 4 + ((i & 15) >> 2), coherentBiome(x, surface, z, plan));
+        }
+        out.packet = new FarSurfacePacket(level, bottom, rows, out.drops, biome, palette, columns);
+    }
+
+    private static List<FarSurfacePacket.Run> projectVolume(RockColumn column, int step, int base, int rows,
+                                                            int x, int z, SurfaceSupport.View support) {
+        List<FarSurfacePacket.Run> runs = new ArrayList<>(column.runs().size() + 1);
+        int half = step / 2;
+        int start = FLOOR;
+        var pos = new BlockPos.MutableBlockPos();
+        if (base + half < FLOOR) append(runs, Math.min(rows, Math.ceilDiv(FLOOR - base - half, step)), AIR);
+        for (var span : column.runs()) {
+            int from = Math.clamp(Math.ceilDiv(start - base - half, step), 0, rows);
+            int to = Math.clamp(Math.ceilDiv(span.end() - base - half, step), from, rows);
+            var state = span.state();
+            if (from < to) {
+                if (support != null && (SurfaceSupport.dependent(state) || state.hasProperty(SnowyDirtBlock.SNOWY))) {
+                    for (int row = from; row < to; row++) {
+                        pos.set(x, base + row, z);
+                        append(runs, row + 1, supportedState(state, support, pos));
+                    }
+                } else append(runs, to, support == null && SurfaceSupport.dependent(state)
+                        ? SurfaceSupport.replacement(state) : state);
+            }
+            start = span.end();
+            if (to == rows) break;
+        }
+        if (runs.isEmpty() || runs.getLast().end() < rows) append(runs, rows, AIR);
+        if (step > 1) {
+            // Snap substantial solid/fluid tops to the containing row, then
+            // let Chunks3's drop put the top at its real height. Centre-only
+            // binning loses both steep edges and one-block grass/snow caps.
+            int lo = FLOOR, startBody = FLOOR;
+            BlockState cap = null;
+            boolean liquid = false;
+            var source = column.runs();
+            for (int i = 0; i <= source.size(); i++) {
+                boolean end = i == source.size();
+                var span = end ? null : source.get(i);
+                var next = span == null ? AIR : span.state();
+                boolean occupied = lodTerrain(next);
+                boolean nextLiquid = !next.getFluidState().isEmpty();
+                if (cap != null && (!occupied || liquid != nextLiquid)) {
+                    if (lo - startBody >= (liquid ? 1 : Math.max(2, step / 9))) {
+                        int row = Math.floorDiv(lo - 1 - base, step);
+                        if (row >= 0 && row < rows)
+                            runs = overlayMatching(runs, row, row + 1, cap, s -> s.isAir() || lodTerrain(s));
+                    }
+                    cap = null;
+                }
+                if (occupied) {
+                    if (cap == null) startBody = lo;
+                    cap = next;
+                    liquid = nextLiquid;
+                }
+                if (span == null) break;
+                lo = span.end();
+            }
+        }
+        return canonicalFarRuns(runs, rows);
+    }
+
+    private static boolean lodTerrain(BlockState state) {
+        return !state.getFluidState().isEmpty() || state.isSolid() && !state.is(BlockTags.LEAVES);
+    }
+
+    private String coherentProbe(int x, int y, int z, int level) {
+        var dry = coherentPlan(x, z, false);
+        var wet = coherentPlan(x, z, true);
+        var primary = coherent.rock(x, z, wet.profile.ground(), highland);
+        var tile = coherentTile(x >> 4, z >> 4);
+        var support = new SurfaceSupport.View((wx, wy, wz) -> coherentMaterial(wx, wz).at(wy), registries, biome);
+        var pos = new BlockPos(x, y, z);
+        var raw = supportedState(coherentMaterial(x, z).at(y), support, pos);
+        var physical = coherentCube(x >> 4, y >> 4, z >> 4).getBlockState(x & 15, y & 15, z & 15);
+        String exact = farProbeState(x, y, z, 0);
+        var base = primaryVolume(primary);
+        int cutCap = primary.margin() >= 0 ? wet.profile.ground() - 28 : primary.top();
+        coherentCaves(base, x, z, primary.top(), cutCap);
+        int ledge = base.build().top(BlockState::isSolid);
+        var local = arches.spans(x, z, ledge);
+        var sky = skyArches.spans(x, z, ledge);
+        var features = coherentLandmarkPlan(x, z).spans(x, z, ledge, 1, false,
+                wet.profile.water() > wet.profile.ground(), stonyCliffs);
+        return "seed=" + seed + " generation=" + generation + " | " + primary.describe()
+                + " | inherited Y=" + wet.profile.ground() + " water Y=" + wet.profile.water()
+                + " final surface Y=" + wet.surface() + " | after caves/galleries=" + base.at(y)
+                + " local arch=" + spansAt(local, y) + " sky arch=" + spansAt(sky, y)
+                + " landmarks=" + spansAt(features, y) + " dry=" + dry.volume.at(y)
+                + " hydrology=" + (wet.spill == null ? "watershed/none" : wet.spill)
+                + " final volume=" + wet.volume.at(y) + " | cube=" + coherentKind(tile, (y >> 4) << 4)
+                + " raw=" + raw + " physical=" + physical + " | LOD 1=" + exact
+                + (level == 0 ? "" : " | LOD " + (1 << level) + "=" + farProbeState(x, y, z, level));
+    }
+
+    private static List<HighlandFeatures.Span> spansAt(List<HighlandFeatures.Span> spans, int y) {
+        return spans.stream().filter(s -> y >= s.low() && y <= s.high()).toList();
+    }
+
+    private String farProbeState(int x, int y, int z, int level) {
+        int step = 1 << level;
+        var far = new FarColumn();
+        farColumnCompact(level, Math.floorDiv(x, 16 * step), Math.floorDiv(z, 16 * step), far);
+        int row = Math.floorDiv(y, step) - far.bottom * 16;
+        return row < 0 || row >= far.packet.height() ? "outside packet"
+                : far.packet.block(Math.floorDiv(x, step) & 15, row, Math.floorDiv(z, step) & 15).toString();
+    }
+
+    private record CoherentPlan(long key, VanillaSummits.Profile profile, RockColumn volume, RiverOutlets.Spill spill) {
+        int surface() { return volume.top(s -> s.isSolid() || !s.getFluidState().isEmpty()); }
+    }
+    private record PaintedColumn(long key, RockColumn volume) {}
+    private record CoherentLandmarks(long key, MassifLandmarks.Plan plan) {}
+    private record CoherentTile(long key, RockColumn[] cells, int minSurface, int contentMax, int lowestFace,
+                                int buriedThrough) {}
+
     @Override public LevelChunkSection generate(int cubeX, int cubeY, int cubeZ) {
+        if (coherent != null) return coherentCube(cubeX, cubeY, cubeZ);
         var out = generateRaw(cubeX, cubeY, cubeZ);
         if (!weathered || !out.getStates().maybeHas(SurfaceSupport::dependent)) return out;
         var blocks = new RawCubes();
@@ -846,6 +1395,10 @@ public final class MassifGenerator implements CubeGenerator {
     }
 
     @Override public void farColumnCompact(int level, int columnX, int columnZ, FarColumn out) {
+        if (coherent != null) {
+            coherentFar(level, columnX, columnZ, out);
+            return;
+        }
         int v = 1 << level, sectionWidth = 16 * v;
         int[] flooded = stonyCliffs ? new int[18 * 18] : null;
         int[] samples = sampleGrid(v, columnX, columnZ, flooded);
@@ -1563,12 +2116,21 @@ public final class MassifGenerator implements CubeGenerator {
     }
 
     private FlankFlora.Samples treeGround(int x, int z, int radius) {
+        if (coherent != null) return (wx, wz) -> {
+            var plan = coherentPlan(wx, wz, true);
+            return new FlankFlora.Sample(plan.profile.ground(), plan.profile.water(), null,
+                    List.of(), null, false, false, plan.volume);
+        };
         return new FlankSamples(flankGeology.plan(x - radius, z - radius, x + radius, z + radius), false);
     }
 
     private boolean donorCanopyFits(int x, int z, int y, Tree kind) {
         if (!summits.sample(x, z).onSummit() || highland.alpine.contains(x, z, y)) return false;
         if (kind == Tree.SEQUOIA) return donorTreeFits(x, z, y, kind);
+        if (coherent != null) {
+            var volume = coherentPlan(x, z, true).volume;
+            return volume.all(y - 2, y, BlockState::isSolid) && volume.at(y + 1).isAir();
+        }
         var wall = flankGeology.wallColumn(x, z, summits.sample(x, z));
         return wall == null || wall.solid(y, y) && wall.solid(y - 2, y) && !wall.solid(y + 1, y);
     }

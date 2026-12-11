@@ -13,6 +13,7 @@ final class HighlandTerrain {
     private final boolean softSlopes;
     private final boolean geometryDescents;
     private final boolean sharpBoundary;
+    private final CoherentGeology coherent;
     final AlpineTerrain alpine;
     final EscarpmentPaths escarpments;
     private final AtomicReferenceArray<Reach> rivers = new AtomicReferenceArray<>(CACHE);
@@ -69,13 +70,21 @@ final class HighlandTerrain {
     HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
                     boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents, boolean softSlopes,
                     boolean brokenDescents, boolean geometryDescents, boolean sharpBoundary) {
+        this(seed, rugged, fullDescent, cliffFaces, alpineSurface, rootedOutcrops, fracturedCoast,
+                naturalDescents, softSlopes, brokenDescents, geometryDescents, sharpBoundary, null);
+    }
+
+    HighlandTerrain(long seed, boolean rugged, boolean fullDescent, boolean cliffFaces, boolean alpineSurface,
+                    boolean rootedOutcrops, boolean fracturedCoast, boolean naturalDescents, boolean softSlopes,
+                    boolean brokenDescents, boolean geometryDescents, boolean sharpBoundary, CoherentGeology coherent) {
         this.seed=seed;
         this.cliffFaces=cliffFaces;
         this.fracturedCoast = fracturedCoast;
         this.softSlopes = softSlopes;
         this.geometryDescents = geometryDescents;
         this.sharpBoundary = sharpBoundary;
-        coast=new CoastTerrain(seed,rootedOutcrops,fracturedCoast,softSlopes,sharpBoundary);
+        this.coherent = coherent;
+        coast=new CoastTerrain(seed,rootedOutcrops,fracturedCoast,softSlopes,sharpBoundary,coherent);
         alpine=alpineSurface?new AlpineTerrain(this):null;
         escarpments=rugged?new EscarpmentPaths(this,coast,fullDescent,cliffFaces,naturalDescents,brokenDescents):null;
     }
@@ -120,6 +129,10 @@ final class HighlandTerrain {
         }
         int shaped=(int)Math.round(Math.min(MassifTerrain.CEILING - 42, base + hill * smooth((base-940)/340.0)));
         return alpine==null?shaped:alpine.erode(x,z,base,shaped);
+    }
+
+    int unclippedCrown(int x, int z) {
+        return fracturedRelief(x, z, coherent.crown(x, z));
     }
 
     private int fracturedRelief(int x, int z, int base) {

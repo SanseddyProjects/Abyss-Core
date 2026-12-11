@@ -127,12 +127,14 @@ final class FlankGeology {
             if (!volume.intersects(x, z, x, z)) continue;
             Profile profile = volume.profile(land, x, z);
             if (profile == null) continue;
-            int bottom = profile.additionOnly() ? Math.max(profile.low(), ground + 1) : profile.low();
-            if (bottom > profile.high()) continue;
+            int profileLow = Math.clamp(profile.low(), MassifTerrain.FLOOR + 1, MassifTerrain.CEILING);
+            int profileHigh = Math.clamp(profile.high(), MassifTerrain.FLOOR + 1, MassifTerrain.CEILING);
+            int bottom = profile.additionOnly() ? Math.max(profileLow, ground + 1) : profileLow;
+            if (bottom > profileHigh) continue;
             if (profiles == null) profiles = new ArrayList<>(2);
             profiles.add(profile);
             low = Math.min(low, bottom);
-            high = Math.max(high, profile.high());
+            high = Math.max(high, profileHigh);
         }
         if (profiles == null && wall == null) return null;
         boolean macro = massifs != null || walls != null;

@@ -14,17 +14,23 @@ final class RiverOutlets {
     private final VanillaSummits summits;
     private final HighlandTerrain land;
     private final IntBinaryOperator surface;
+    private final boolean coherent;
     private final AtomicReferenceArray<Route> routes = new AtomicReferenceArray<>(256);
 
     RiverOutlets(VanillaSummits summits, HighlandTerrain land, IntBinaryOperator surface) {
+        this(summits, land, surface, false);
+    }
+
+    RiverOutlets(VanillaSummits summits, HighlandTerrain land, IntBinaryOperator surface, boolean coherent) {
         this.summits = summits;
         this.land = land;
         this.surface = surface;
+        this.coherent = coherent;
     }
 
     Spill at(int x, int z, VanillaSummits.Profile profile) {
         // The channel is seeded by the plateau river, including in columns below its rim.
-        if (profile.ground() < 700 || profile.water() > profile.ground()) return null;
+        if ((!coherent && profile.ground() < 700) || profile.water() > profile.ground()) return null;
         var spill = from(summits.outlet(x, z), x, z);
         if (spill != null) return spill;
         int dx = Watersheds.outletAcrossBoundary(x), dz = Watersheds.outletAcrossBoundary(z);
@@ -85,8 +91,8 @@ final class RiverOutlets {
                 // Require a genuine open edge ahead of the channel and lead the fall down to rock.
                 int nextX = x + (Math.abs(dx) >= .5 ? (dx >= 0 ? 1 : -1) : 0);
                 int nextZ = z + (Math.abs(dz) >= .5 ? (dz >= 0 ? 1 : -1) : 0);
-                if (p.ground() < 700 || surface.applyAsInt(nextX, nextZ) > level - 4) break;
-                channel.add(new Spill(x, z, rim + 1, level, level, Kind.FALL));
+                if ((!coherent && p.ground() < 700) || surface.applyAsInt(nextX, nextZ) > level - 4) break;
+                channel.add(fall(x, z, rim, level));
                 return withBanks(channel);
             }
             if (rim > level + POOL_RIM || rim < level - 4) break;
@@ -114,14 +120,19 @@ final class RiverOutlets {
                 if (bank >= c.high()) continue;
                 if (land.track(x, z, p.ground())) return List.of();
                 if (bank < c.high() - 3) {
-                    if (i < channel.size() - 3 || p.ground() < 700) return List.of();
-                    plan.put(key, new Spill(x, z, bank + 1, c.high(), c.high(), Kind.FALL));
+                    if (i < channel.size() - 3 || (!coherent && p.ground() < 700)) return List.of();
+                    plan.put(key, fall(x, z, bank, c.high()));
                     continue;
                 }
                 plan.put(key, new Spill(x, z, bank + 1, c.high(), c.high(), Kind.BANK));
             }
         }
         return List.copyOf(plan.values());
+    }
+
+    private Spill fall(int x, int z, int rim, int level) {
+        int bottom = coherent ? Math.max(rim + 1, level - 640) : rim + 1;
+        return new Spill(x, z, bottom, level, level, Kind.FALL);
     }
 
     private static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xFFFFFFFFL); }

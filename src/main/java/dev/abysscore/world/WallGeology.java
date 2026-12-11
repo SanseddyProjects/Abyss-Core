@@ -132,7 +132,9 @@ final class WallGeology {
 
     static void addChanges(IntArrayList spans, int ground, int low, int high,
                                    double y0, double threshold0, double y1, double threshold1) {
-        if (low > high) return;
+        if (low > high || !Double.isFinite(y0) || !Double.isFinite(y1)
+                || !Double.isFinite(threshold0) || !Double.isFinite(threshold1)
+                || y1 <= y0) return;
         double slope = (threshold1 - threshold0) / (y1 - y0);
         boolean lowRock = threshold0 + (low - y0) * slope <= ground + .5;
         boolean highRock = threshold0 + (high - y0) * slope <= ground + .5;
@@ -269,8 +271,12 @@ final class WallGeology {
         private static final double FRONT = 29;
 
         double resolution() { return Math.min(height, Math.min(depth, width * 2)) * 1.22; }
-        @Override public int low() { return (int) Math.floor(floor - 9); }
-        @Override public int high() { return (int) Math.ceil(floor + height + 9); }
+        @Override public int low() {
+            return Math.clamp((int) Math.floor(floor - 9), MassifTerrain.FLOOR + 1, MassifTerrain.CEILING);
+        }
+        @Override public int high() {
+            return Math.clamp((int) Math.ceil(floor + height + 9), MassifTerrain.FLOOR + 1, MassifTerrain.CEILING);
+        }
         @Override public boolean intersects(int x0, int z0, int x1, int z1) {
             double reach = Math.hypot(FRONT, width + 10);
             return x + reach >= x0 && x - reach <= x1 && z + reach >= z0 && z - reach <= z1;

@@ -3,6 +3,7 @@ package dev.abysscore.world;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.IntBinaryOperator;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -26,13 +27,20 @@ final class MassifLandmarks {
     private final VanillaSummits summits;
     private final boolean hanging;
     private final boolean branching;
+    private final IntBinaryOperator rockSurface;
     private final AtomicReferenceArray<Region> regions = new AtomicReferenceArray<>(256);
 
     MassifLandmarks(HighlandTerrain land, VanillaSummits summits, boolean hanging, boolean branching) {
+        this(land, summits, hanging, branching, null);
+    }
+
+    MassifLandmarks(HighlandTerrain land, VanillaSummits summits, boolean hanging, boolean branching,
+                    IntBinaryOperator rockSurface) {
         this.land = land;
         this.summits = summits;
         this.hanging = hanging;
         this.branching = branching;
+        this.rockSurface = rockSurface;
     }
 
     Plan intersecting(int minX, int minZ, int width) {
@@ -312,11 +320,13 @@ final class MassifLandmarks {
     }
 
     private int relief(double x, double z) {
-        return land.relief((int) Math.round(x), (int) Math.round(z));
+        int wx = (int) Math.round(x), wz = (int) Math.round(z);
+        return rockSurface == null ? land.relief(wx, wz) : rockSurface.applyAsInt(wx, wz);
     }
 
     private int ground(double x, double z) {
-        return summits.height((int) Math.round(x), (int) Math.round(z));
+        int wx = (int) Math.round(x), wz = (int) Math.round(z);
+        return rockSurface == null ? summits.height(wx, wz) : rockSurface.applyAsInt(wx, wz);
     }
 
     record Plan(List<Root> roots, List<Gate> gates, List<HangingIsland> islands) {

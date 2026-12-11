@@ -55,7 +55,12 @@ final class FlankFlora {
     interface Samples { Sample at(int x, int z); }
 
     record Sample(int ground, int water, FlankGeology.Field field,
-                  List<CavernTerrain.Cut> cuts, CavernLinks.Hall hall, boolean climb, boolean fractured) {
+                  List<CavernTerrain.Cut> cuts, CavernLinks.Hall hall, boolean climb, boolean fractured,
+                  RockColumn volume) {
+        Sample(int ground, int water, FlankGeology.Field field, List<CavernTerrain.Cut> cuts,
+               CavernLinks.Hall hall, boolean climb, boolean fractured) {
+            this(ground, water, field, cuts, hall, climb, fractured, null);
+        }
         boolean gallery(int y) { return hall != null && y >= hall.floor() - 2 && y <= hall.roof(); }
 
         boolean preserved(int y) { return gallery(y) || fractured && y <= ground && cavern(y) != null; }
@@ -66,6 +71,7 @@ final class FlankFlora {
         }
 
         boolean solid(int y) {
+            if (volume != null) return volume.at(y).isSolid();
             if (gallery(y)) return y <= hall.floor();
             boolean rock = field == null ? y <= ground : field.solid(y);
             if (y > ground || !fractured && !rock) return rock;
@@ -74,6 +80,7 @@ final class FlankFlora {
         }
 
         boolean open(int y) {
+            if (volume != null) return volume.at(y).isAir();
             if (y <= water) return false;
             if (gallery(y)) return y > hall.floor();
             boolean rock = field == null ? y <= ground : field.solid(y);
@@ -85,6 +92,7 @@ final class FlankFlora {
         boolean floor(int y) { return solid(y) && solid(y - 1) && open(y + 1) && open(y + 2); }
 
         boolean clear(int low, int high) {
+            if (volume != null) return volume.all(low, high, BlockState::isAir);
             for (int y = low; y <= high; y++) if (!open(y)) return false;
             return true;
         }

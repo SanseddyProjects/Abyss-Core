@@ -9,6 +9,19 @@ final class TreeSupport {
     private TreeSupport() {}
 
     static int floorNear(FlankFlora.Sample column, int y, int tolerance) {
+        if (column.volume() != null) {
+            int best = MISSING;
+            long distance = tolerance + 1L;
+            for (var run : column.volume().runs()) {
+                int floor = run.end() - 1;
+                long offset = Math.abs((long) floor - y);
+                if (offset > tolerance || offset > distance || offset == distance && floor < best
+                        || !column.floor(floor)) continue;
+                best = floor;
+                distance = offset;
+            }
+            return best;
+        }
         if (column.field() == null && column.hall() == null) {
             int height = column.ground();
             return Math.abs(height - y) <= tolerance && column.floor(height) ? height : MISSING;

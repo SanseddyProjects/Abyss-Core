@@ -29,6 +29,8 @@ public final class AbyssCore {
             ResourceLocation.fromNamespaceAndPath(ID, "layered_ecologies"));
     public static final ResourceKey<Biome> SKY_ARCHWAYS = ResourceKey.create(Registries.BIOME,
             ResourceLocation.fromNamespaceAndPath(ID, "sky_archways"));
+    public static final ResourceKey<Biome> COHERENT_GEOLOGY = ResourceKey.create(Registries.BIOME,
+            ResourceLocation.fromNamespaceAndPath(ID, "coherent_geology"));
     public static final ResourceKey<Biome> SUBCLOUD_ECOLOGY = ResourceKey.create(Registries.BIOME,
             ResourceLocation.fromNamespaceAndPath(ID, "subcloud_ecology"));
     public static final ResourceKey<Biome> VOLUMETRIC_MASSIFS = ResourceKey.create(Registries.BIOME,
@@ -96,6 +98,7 @@ public final class AbyssCore {
                 || marker.is(ROCKY_FLANKS) || marker.is(MASSIF_FLANKS) || marker.is(LAYERED_WALLS)
                 || marker.is(VOLUMETRIC_MASSIFS) || marker.is(WEATHERED_MASSIFS)
                 || marker.is(NATURAL_MASSIFS) || marker.is(STRUCTURED_MASSIFS) || marker.is(SHARP_ESCARPMENTS)
-                || marker.is(LAYERED_ECOLOGIES) || marker.is(SKY_ARCHWAYS) || marker.is(SUBCLOUD_ECOLOGY);
+                || marker.is(LAYERED_ECOLOGIES) || marker.is(SKY_ARCHWAYS) || marker.is(COHERENT_GEOLOGY)
+                || marker.is(SUBCLOUD_ECOLOGY);
     }
 }

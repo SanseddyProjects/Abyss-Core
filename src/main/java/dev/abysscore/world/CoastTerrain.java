@@ -16,6 +16,7 @@ final class CoastTerrain {
     private final boolean fracturedCoast;
     private final boolean softSlopes;
     private final boolean sharpBoundary;
+    private final CoherentGeology coherent;
     private final AtomicReferenceArray<Cell> cells = new AtomicReferenceArray<>(CACHE);
 
     CoastTerrain(long seed) { this(seed,false); }
@@ -31,14 +32,21 @@ final class CoastTerrain {
 
     CoastTerrain(long seed, boolean cloudIslands, boolean fracturedCoast, boolean softSlopes,
                  boolean sharpBoundary) {
+        this(seed, cloudIslands, fracturedCoast, softSlopes, sharpBoundary, null);
+    }
+
+    CoastTerrain(long seed, boolean cloudIslands, boolean fracturedCoast, boolean softSlopes,
+                 boolean sharpBoundary, CoherentGeology coherent) {
         this.seed = seed;
         this.cloudIslands = cloudIslands;
         this.fracturedCoast = fracturedCoast;
         this.softSlopes = softSlopes;
         this.sharpBoundary = sharpBoundary;
+        this.coherent = coherent;
     }
 
     int height(int x, int z) {
+        if (coherent != null) return coherent.height(x, z);
         double wx = x + value(x / 1790.0, z / 1790.0, 0xDDE72L) * 405
                       + value(x / 720.0, z / 720.0, 0xAD829L) * 72;
         double wz = z + value(x / 1790.0, z / 1790.0, 0xF5BAC2L) * 405
@@ -67,7 +75,7 @@ final class CoastTerrain {
 
     /** Side-islands rise out of the cloud sea with a real rock base underneath. */
     int outcrop(int x,int z) {
-        if(!cloudIslands)return FLOOR;
+        if(coherent != null || !cloudIslands)return FLOOR;
         int gx=Math.floorDiv(x+CELL/2,CELL),gz=Math.floorDiv(z+CELL/2,CELL);
         double result=FLOOR;
         for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
@@ -76,12 +84,14 @@ final class CoastTerrain {
     }
 
     java.util.List<Centre> stackCenters(int cx,int cz){
+        if (coherent != null) return coherent.neighbours(cx, cz);
         var centers=new java.util.ArrayList<Centre>();
         for(var s:cell(cx,cz).stacks())centers.add(new Centre(s.x(),s.z(),s.top()));
         return java.util.List.copyOf(centers);
     }
 
     Centre centre(int cx,int cz){
+        if (coherent != null) return coherent.centre(cx, cz);
         var b=cell(cx,cz).body();
         return b==null?null:new Centre(b.x(),b.z(),b.peak());
     }
